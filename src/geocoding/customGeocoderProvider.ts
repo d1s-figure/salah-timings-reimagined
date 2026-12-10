@@ -10,8 +10,8 @@ const CustomResultItemSchema = z.object({
   region: z.string().optional(),
   country: z.string().optional(),
   displayName: z.string().optional(),
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
 });
 
 const CustomResponseSchema = z.union([

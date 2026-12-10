@@ -113,7 +113,7 @@ export interface ScheduleMeta {
     Isha?: number | string;
     Maghrib?: number | string;
   };
-  school: 'STANDARD' | 'HANAFI' | string;
+  school: string;
   latitudeAdjustmentMethod: string;
   midnightMode: string;
 }

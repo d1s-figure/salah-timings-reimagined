@@ -115,7 +115,7 @@ export function calculateQibla(latitude: number, longitude: number): QiblaResult
   }
 
   const antipodeLat = -kaabaLat;
-  const antipodeLon = kaabaLon > 0 ? kaabaLon - 180 : kaabaLon + 180;
+  const antipodeLon = kaabaLon - 180;
   const isAntipodal =
     Math.abs(latitude - antipodeLat) < 0.001 &&
     Math.abs(normalizeLonDiff(longitude - antipodeLon)) < 0.001;

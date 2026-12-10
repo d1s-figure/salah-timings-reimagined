@@ -59,7 +59,7 @@ export async function reverseGeocodeSafely(
   try {
     const cached = await getCachedGeocode(cacheKey);
     const cachedFirst = cached?.data[0];
-    if (cachedFirst && Date.now() - cached!.fetchedAtMs < GEOCODE_CACHE_TTL_MS) {
+    if (cached && cachedFirst && Date.now() - cached.fetchedAtMs < GEOCODE_CACHE_TTL_MS) {
       return {
         name: cachedFirst.name,
         region: cachedFirst.region,

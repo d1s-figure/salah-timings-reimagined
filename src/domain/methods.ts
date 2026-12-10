@@ -231,7 +231,7 @@ export function getAsrSchoolLabel(school: AsrSchool | string): string {
   return 'Standard (Shafi / Maliki / Hanbali)';
 }
 
-export function getHighLatitudeLabel(value: HighLatitudeSetting | string): string {
+export function getHighLatitudeLabel(value: HighLatitudeSetting | (string & {})): string {
   switch (value) {
     case 1:
     case 'MIDDLE_OF_THE_NIGHT':
@@ -247,6 +247,6 @@ export function getHighLatitudeLabel(value: HighLatitudeSetting | string): strin
     case 'auto':
       return 'Provider Default';
     default:
-      return String(value);
+      return value;
   }
 }

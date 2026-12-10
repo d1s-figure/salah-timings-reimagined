@@ -127,8 +127,12 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
         const db = req.result;
         const tx = db.transaction('dailySchedules', 'readwrite');
         tx.objectStore('dailySchedules').put({ key: 'corrupt-key', fetchedAtMs: 'bad', data: {} });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.oncomplete = () => {
+          resolve();
+        };
+        tx.onerror = () => {
+          reject(tx.error ?? new Error('IDB transaction error'));
+        };
       };
     });
 

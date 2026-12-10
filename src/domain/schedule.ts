@@ -54,7 +54,7 @@ export function validateAndBuildPrayerDay(
   if (!isValidTimezone(raw.meta.timezone)) {
     return {
       ok: false,
-      error: `Provider returned an unrecognized timezone (${String(raw.meta.timezone)}).`,
+      error: `Provider returned an unrecognized timezone (${raw.meta.timezone}).`,
     };
   }
 
@@ -88,8 +88,11 @@ export function validateAndBuildPrayerDay(
   // Enforce strictly ordered chronological progression during the day
   const ordered: PrayerName[] = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
   for (let i = 0; i < ordered.length - 1; i += 1) {
-    const current = ordered[i]!;
-    const next = ordered[i + 1]!;
+    const current = ordered[i];
+    const next = ordered[i + 1];
+    if (!current || !next) {
+      continue;
+    }
     const currentMs = instants[current];
     const nextMs = instants[next];
 

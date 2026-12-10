@@ -17,7 +17,7 @@ const NominatimAddressSchema = z
     region: z.string().optional(),
     country: z.string().optional(),
   })
-  .passthrough();
+  .loose();
 
 const NominatimItemSchema = z.object({
   place_id: z.union([z.number(), z.string()]),

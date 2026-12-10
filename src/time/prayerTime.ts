@@ -4,7 +4,7 @@ import type { TimeFormat } from '../domain/types';
 const ISO_WITH_ZONE_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
-export function isValidTimezone(timezone: string | undefined | null): timezone is string {
+export function isValidTimezone(timezone: string | undefined | null): boolean {
   if (!timezone || typeof timezone !== 'string') {
     return false;
   }
@@ -39,10 +39,11 @@ export function getLocationDateKey(nowMs: number, timezone: string): string {
     throw new Error(`Invalid timestamp or timezone: ${String(nowMs)}, ${timezone}`);
   }
   const dt = DateTime.fromMillis(nowMs, { zone: timezone });
-  if (!dt.isValid || !dt.toISODate()) {
+  const isoDate = dt.toISODate();
+  if (!dt.isValid || !isoDate) {
     throw new Error(`Failed to resolve date in timezone ${timezone}`);
   }
-  return dt.toISODate();
+  return isoDate;
 }
 
 /**

@@ -111,7 +111,7 @@ async function fetchJsonOnce(
   }
 
   const attemptController = new AbortController();
-  let timedOut = false;
+  const timeoutState = { timedOut: false };
 
   const onParentAbort = () => {
     attemptController.abort();
@@ -119,7 +119,7 @@ async function fetchJsonOnce(
   parentSignal.addEventListener('abort', onParentAbort, { once: true });
 
   const timeoutHandle = setTimeout(() => {
-    timedOut = true;
+    timeoutState.timedOut = true;
     attemptController.abort();
   }, timeoutMs);
 
@@ -137,7 +137,7 @@ async function fetchJsonOnce(
     clearTimeout(timeoutHandle);
     parentSignal.removeEventListener('abort', onParentAbort);
 
-    if (timedOut) {
+    if (timeoutState.timedOut) {
       throw new ApiError({
         category: 'timeout',
         message: `Request timed out after ${timeoutMs}ms: ${url.origin}${url.pathname}`,
@@ -145,7 +145,7 @@ async function fetchJsonOnce(
         cause: err,
       });
     }
-    if (parentSignal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError({
         category: 'aborted',
         message: 'Request aborted by caller.',
@@ -360,7 +360,7 @@ export async function httpGetJson(options: HttpGetOptions): Promise<unknown> {
         settled = true;
         cleanup();
         entry.subscribers = Math.max(0, entry.subscribers - 1);
-        reject(err);
+        reject(err instanceof Error ? err : new Error(String(err)));
       },
     );
   });

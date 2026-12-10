@@ -50,8 +50,8 @@ const DateSchema = z.object({
 });
 
 const MetaSchema = z.object({
-  latitude: z.number().finite(),
-  longitude: z.number().finite(),
+  latitude: z.number(),
+  longitude: z.number(),
   timezone: z.string().min(1),
   method: z.object({
     id: z.number().int(),

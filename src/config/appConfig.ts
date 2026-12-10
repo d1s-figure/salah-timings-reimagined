@@ -30,6 +30,8 @@ export const DEFAULT_LOCATION: SavedLocation = {
   source: 'default',
 };
 
+const customGeocoderUrl = readEnv('VITE_CUSTOM_GEOCODER_URL');
+
 export const APP_CONFIG = {
   appName: 'Salah Timings',
   appShortName: 'Salah Timings',
@@ -49,9 +51,7 @@ export const APP_CONFIG = {
       readEnv('VITE_NOMINATIM_BASE_URL') ?? 'https://nominatim.openstreetmap.org',
     ),
     nominatimEmail: readEnv('VITE_NOMINATIM_EMAIL'),
-    customGeocoderUrl: readEnv('VITE_CUSTOM_GEOCODER_URL')
-      ? normalizeUrl(readEnv('VITE_CUSTOM_GEOCODER_URL')!)
-      : undefined,
+    customGeocoderUrl: customGeocoderUrl ? normalizeUrl(customGeocoderUrl) : undefined,
     timeoutMs: 12_000,
     maxRetries: 2,
     nominatimMinIntervalMs: 1_100,

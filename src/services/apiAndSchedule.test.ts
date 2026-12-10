@@ -99,17 +99,24 @@ function jsonResponse(body: unknown, status = 200, contentType = 'application/js
   });
 }
 
+function toUrlString(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
 describe('API client, error categorization, retries, cache fallback & race safety', () => {
   it('builds URLs with URLSearchParams (omitting method in auto) and validates responses', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      jsonResponse(makeAladhanPayload('2026-12-10')),
-    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => Promise.resolve(jsonResponse(makeAladhanPayload('2026-12-10'))));
 
     const res = await fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams);
     expect(res.dateKey).toBe('2026-12-10');
     expect(res.meta.timezone).toBe('Asia/Kolkata');
 
-    const requestedUrl = String(fetchSpy.mock.calls[0]?.[0]);
+    const firstCallArg = fetchSpy.mock.calls[0]?.[0];
+    const requestedUrl = firstCallArg ? toUrlString(firstCallArg) : '';
     expect(requestedUrl).toContain('/timings/10-12-2026');
     expect(requestedUrl).toContain('iso8601=true');
     expect(requestedUrl).not.toContain('method=');
@@ -207,21 +214,21 @@ describe('API client, error categorization, retries, cache fallback & race safet
     };
 
     const requestedPaths: string[] = [];
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = new URL(String(input));
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = new URL(toUrlString(input));
       requestedPaths.push(url.pathname);
       if (url.pathname.includes('10-12-2026')) {
-        return jsonResponse(
-          makeAladhanPayload('2026-12-10', { timezone: 'Asia/Tokyo', offset: '+09:00' }),
+        return Promise.resolve(
+          jsonResponse(makeAladhanPayload('2026-12-10', { timezone: 'Asia/Tokyo', offset: '+09:00' })),
         );
       }
       if (url.pathname.includes('11-12-2026')) {
-        return jsonResponse(
-          makeAladhanPayload('2026-12-11', { timezone: 'Asia/Tokyo', offset: '+09:00' }),
+        return Promise.resolve(
+          jsonResponse(makeAladhanPayload('2026-12-11', { timezone: 'Asia/Tokyo', offset: '+09:00' })),
         );
       }
-      return jsonResponse(
-        makeAladhanPayload('2026-12-12', { timezone: 'Asia/Tokyo', offset: '+09:00' }),
+      return Promise.resolve(
+        jsonResponse(makeAladhanPayload('2026-12-12', { timezone: 'Asia/Tokyo', offset: '+09:00' })),
       );
     });
 
@@ -243,12 +250,12 @@ describe('API client, error categorization, retries, cache fallback & race safet
     const nowMs = Date.parse('2026-12-10T10:00:00+05:30');
 
     // Populate live cache for 2026-12-10 and 2026-12-11
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = toUrlString(input);
       if (url.includes('10-12-2026')) {
-        return jsonResponse(makeAladhanPayload('2026-12-10'));
+        return Promise.resolve(jsonResponse(makeAladhanPayload('2026-12-10')));
       }
-      return jsonResponse(makeAladhanPayload('2026-12-11'));
+      return Promise.resolve(jsonResponse(makeAladhanPayload('2026-12-11')));
     });
 
     const live = await loadTodayScheduleBundle({
@@ -303,7 +310,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
     const controller2 = new AbortController();
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = String(input);
+      const url = toUrlString(input);
       if (url.includes('method=1')) {
         return new Promise((resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {

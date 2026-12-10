@@ -52,8 +52,8 @@ export const RawPrayerDaySchema: z.ZodType<RawPrayerDay> = z.object({
     method: z.string(),
   }),
   meta: z.object({
-    latitude: z.number().finite(),
-    longitude: z.number().finite(),
+    latitude: z.number(),
+    longitude: z.number(),
     timezone: z.string().min(1),
     methodId: z.number().int(),
     methodName: z.string().min(1),
@@ -72,13 +72,13 @@ export const RawPrayerDaySchema: z.ZodType<RawPrayerDay> = z.object({
 
 const DailyCacheRecordSchema = z.object({
   key: z.string().min(1),
-  fetchedAtMs: z.number().finite(),
+  fetchedAtMs: z.number(),
   data: RawPrayerDaySchema,
 });
 
 const MonthlyCacheRecordSchema = z.object({
   key: z.string().min(1),
-  fetchedAtMs: z.number().finite(),
+  fetchedAtMs: z.number(),
   data: z.array(RawPrayerDaySchema).min(28).max(31),
 });
 
@@ -88,15 +88,15 @@ const GeocodingPlaceSchema: z.ZodType<GeocodingPlace> = z.object({
   region: z.string().optional(),
   country: z.string().optional(),
   displayName: z.string().min(1),
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
   category: z.string().optional(),
   provider: z.enum(['nominatim', 'custom']),
 });
 
 const GeocodeCacheRecordSchema = z.object({
   key: z.string().min(1),
-  fetchedAtMs: z.number().finite(),
+  fetchedAtMs: z.number(),
   data: z.array(GeocodingPlaceSchema),
 });
 
@@ -116,7 +116,7 @@ const memoryFallback = new MemoryFallbackStore();
 
 function hasIndexedDb(): boolean {
   try {
-    return typeof indexedDB !== 'undefined' && indexedDB !== null;
+    return typeof indexedDB !== 'undefined';
   } catch {
     return false;
   }

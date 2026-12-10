@@ -24,12 +24,12 @@ export const SavedLocationSchema: z.ZodType<SavedLocation> = z.object({
   region: z.string().max(160).optional(),
   country: z.string().max(160).optional(),
   displayName: z.string().min(1).max(260),
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
   timezone: z.string().min(1).max(100).optional(),
   source: z.enum(['default', 'search', 'gps']),
   isFavorite: z.boolean().optional(),
-  lastUsedAt: z.number().finite().optional(),
+  lastUsedAt: z.number().optional(),
 });
 
 const PrayerOffsetsSchema = z.object({

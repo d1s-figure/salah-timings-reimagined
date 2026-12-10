@@ -59,7 +59,7 @@ export interface MonthlyBundleResult {
 
 function getNavigatorOffline(): boolean {
   try {
-    return typeof navigator !== 'undefined' && navigator.onLine === false;
+    return typeof navigator !== 'undefined' && !navigator.onLine;
   } catch {
     return false;
   }
@@ -148,7 +148,8 @@ export async function loadTodayScheduleBundle(options: {
   } = options;
 
   const isOffline = getNavigatorOffline();
-  let timezone = isValidTimezone(location.timezone) ? location.timezone : 'UTC';
+  let timezone =
+    location.timezone && isValidTimezone(location.timezone) ? location.timezone : 'UTC';
   let todayDateKey = getLocationDateKey(nowMs, timezone);
 
   // Step 1: Resolve initial today candidate

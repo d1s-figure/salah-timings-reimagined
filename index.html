@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Salah Timings — Calm, Accurate Prayer Times</title>
+    <meta
+      name="description"
+      content="A calm, privacy-conscious prayer companion with verified calculation methods, timezone-accurate countdowns, monthly schedules, and Qibla bearing."
+    />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#071312" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Salah Timings" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Salah Timings" />
+    <meta
+      property="og:description"
+      content="Calm, timezone-accurate daily prayer times, monthly calendars, Night & Tahajjud windows, and local Qibla bearing."
+    />
+
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
+
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('salah-timings:settings');
+          var theme = 'system';
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system')) {
+              theme = parsed.theme;
+            }
+          }
+          var resolved =
+            theme === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark'
+              : theme;
+          document.documentElement.setAttribute('data-theme', resolved);
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

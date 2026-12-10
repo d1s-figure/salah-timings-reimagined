@@ -1,0 +1,122 @@
+# Salah Timings
+
+A calm, privacy-conscious, timezone-accurate prayer times Progressive Web App (PWA).
+
+**Default location:** Barak Valley, Assam, India (`24.8167° N, 92.8000° E`)  
+**Attribution:** Made with ❤️ by Gulshan
+
+---
+
+## Features
+
+- **Timezone-correct prayer engine:** Computes "now," calendar dates, midnight rollovers, active prayer windows, and countdowns strictly in the selected location's IANA timezone using ISO-8601 timestamps with explicit offsets (handling DST transitions and post-Isha next-day Fajr accurately).
+- **Verified calculation methods:** Supports **Automatic** (omits method override so the provider selects its regional default and confirms the returned authority in metadata) plus 23 verified AlAdhan calculation authorities, Standard/Hanafi Asr schools, Shafaq options for Moonsighting Committee, and high-latitude rules.
+- **Night & Tahajjud breakdown:** Computes Maghrib-to-Fajr thirds and midpoint from exact underlying durations without premature integer truncation or artificial gaps.
+- **Monthly Calendar & Exports:** Browse any month/year/leap-year timetable, inspect individual dates cleanly, and export verified CSV or iCalendar (`.ics`) files reflecting any local offsets.
+- **Local Qibla Direction:** Calculates spherical great-circle bearing and distance to the Kaaba locally with an accessible True North reference dial and optional user-initiated device compass enhancement.
+- **Offline PWA:** Revisioned app-shell precaching via Workbox, base-path-aware navigation fallback, IndexedDB persistence with strict parameter keys, honest Live/Cached/Offline/Older-date indicators, and non-disruptive update prompts.
+- **Privacy-first:** Zero accounts, zero ads, zero analytics, and zero third-party trackers.
+
+---
+
+## Quick Start & Commands
+
+> Note: On Windows PowerShell where script execution policy blocks `npm.ps1`, invoke `npm.cmd` and `npx.cmd`.
+
+```bash
+# Install dependencies cleanly from package-lock.json
+npm ci
+
+# Start local development server
+npm run dev
+
+# Typecheck (TypeScript strict mode)
+npm run typecheck
+
+# Lint (ESLint + typescript-eslint + jsx-a11y)
+npm run lint
+
+# Run unit, domain, storage, and API integration tests (Vitest)
+npm test
+
+# Run Playwright E2E and axe accessibility checks
+npm run test:e2e
+
+# Build production bundle into dist/
+npm run build
+
+# Preview production build locally over HTTP
+npm run preview
+```
+
+If Playwright browsers are not installed yet:
+
+```bash
+npx playwright install chromium
+```
+
+---
+
+## Configuration & Base Path
+
+Centralized defaults live in [`src/config/appConfig.ts`](src/config/appConfig.ts). Optional environment overrides (see [`.env.example`](.env.example)):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VITE_BASE_PATH` | `/` | Deployment base path (e.g. `/salah-timings/` for GitHub Pages project sites, `/` for root or custom domains). |
+| `VITE_ALADHAN_BASE_URL` | `https://api.aladhan.com/v1` | Prayer timings API base URL. |
+| `VITE_NOMINATIM_BASE_URL` | `https://nominatim.openstreetmap.org` | Default geocoder base URL. |
+| `VITE_NOMINATIM_EMAIL` | *(unset)* | Optional contact email passed on Nominatim queries per OSMF policy. |
+| `VITE_CUSTOM_GEOCODER_URL` | *(unset)* | Optional self-hosted or hosted geocoder base URL implementing `/search` and `/reverse`. |
+
+Do **not** commit secret API keys in frontend `.env` files.
+
+---
+
+## Deployment (GitHub Pages)
+
+The repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which:
+1. Installs cleanly with `npm ci`.
+2. Runs `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`.
+3. Sets `VITE_BASE_PATH` dynamically to `/<repo-name>/` (or `vars.VITE_BASE_PATH` if defined—set `VITE_BASE_PATH=/` for a custom domain or user/org root page).
+4. Emits a matching `dist/404.html` SPA fallback during build so deep links and refreshes resolve properly on GitHub Pages.
+5. Uploads `dist/` and deploys via `actions/deploy-pages` on pushes to `main`.
+
+---
+
+## Extending Providers & Schemas
+
+### Adding a Different Geocoder
+1. Implement `GeocodingProvider` from [`src/geocoding/types.ts`](src/geocoding/types.ts) (`search` and `reverse` returning `GeocodingPlace`).
+2. Wire your provider inside `getActiveGeocodingProvider()` in [`src/geocoding/geocodingService.ts`](src/geocoding/geocodingService.ts) (or configure `VITE_CUSTOM_GEOCODER_URL` for a hosted `/search` and `/reverse` JSON service).
+
+### Public Nominatim Production Limitations
+By default, city search uses OpenStreetMap's public Nominatim endpoint in strict compliance with the [OSMF Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/):
+- **Explicit submit only** (no character-by-character client-side autocomplete).
+- Client-side **1.1s minimum interval** rate limit and IndexedDB caching of repeated queries.
+- OpenStreetMap attribution displayed with results and in Privacy & Methodology.
+- For high-traffic production deployments or live autocomplete, host your own Nominatim/Photon instance or proxy and point `VITE_CUSTOM_GEOCODER_URL` to it.
+
+### Updating Prayer API Providers & Cache Schemas
+- **API transport & schemas:** Update [`src/api/aladhanClient.ts`](src/api/aladhanClient.ts) and [`src/api/aladhanSchemas.ts`](src/api/aladhanSchemas.ts) to map new provider responses into `RawPrayerDay`.
+- **Settings schema:** Bump `SETTINGS_VERSION` and extend `migrateAndValidateSettings` in [`src/storage/settingsStorage.ts`](src/storage/settingsStorage.ts).
+- **IndexedDB schema:** Bump `DB_VERSION` in [`src/storage/prayerDatabase.ts`](src/storage/prayerDatabase.ts) and update `onupgradeneeded` safely without deleting user settings in `localStorage`.
+
+---
+
+## Known Platform & Browser Limitations
+
+- **Background alarms:** Standard web apps / PWAs cannot guarantee exact OS-level alarms after the browser or installed app is closed. In-app reminders run while the app is open and active, optionally invoking the Notification API when permitted.
+- **iOS PWA installation:** iOS Safari does not support `beforeinstallprompt`; users install manually via **Share → Add to Home Screen**.
+- **Device compass:** Magnetometer / `DeviceOrientationEvent` readings require a secure HTTPS context, supported hardware, and device calibration; the numeric True North bearing always remains available independently.
+
+---
+
+## Attributions
+
+- Prayer calculations: [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api)
+- Geocoding data: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)
+- Self-hosted fonts: Newsreader, Plus Jakarta Sans, and JetBrains Mono (Fontsource, SIL OFL 1.1)
+- Icons: Lucide Icons (ISC License)
+
+Made with ❤️ by Gulshan.
