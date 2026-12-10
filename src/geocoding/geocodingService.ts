@@ -3,7 +3,7 @@ import type { GeocodingPlace } from '../domain/types';
 import { buildGeocodeReverseKey, buildGeocodeSearchKey } from '../storage/cacheKeys';
 import { getCachedGeocode, putCachedGeocode } from '../storage/prayerDatabase';
 import { CustomHostedGeocodingProvider } from './customGeocoderProvider';
-import { NominatimGeocodingProvider } from './nominatimProvider';
+import { OpenMeteoGeocodingProvider } from './openMeteoProvider';
 import type { GeocodingProvider } from './types';
 
 const GEOCODE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -12,7 +12,7 @@ export function getActiveGeocodingProvider(): GeocodingProvider {
   if (APP_CONFIG.api.customGeocoderUrl) {
     return new CustomHostedGeocodingProvider(APP_CONFIG.api.customGeocoderUrl);
   }
-  return new NominatimGeocodingProvider();
+  return new OpenMeteoGeocodingProvider();
 }
 
 export async function searchLocations(

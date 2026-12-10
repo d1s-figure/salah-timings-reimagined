@@ -188,14 +188,14 @@ export function QiblaView() {
               {qibla.error}
             </div>
           ) : qibla.atKaaba ? (
-            <div className="hero-countdown-block" style={{ margin: 0, borderBottom: 0 }}>
+            <div className="qibla-bearing-block">
               <p className="hero-prayer-name">At the Kaaba</p>
               <p className="hero-subline">Al-Masjid al-Haram, Makkah</p>
             </div>
           ) : qibla.bearingDeg !== null ? (
-            <div className="hero-countdown-block" style={{ margin: 0, borderBottom: 0 }}>
+            <div className="qibla-bearing-block">
               <p className="hero-eyebrow">Bearing from True North</p>
-              <p className="hero-countdown-digits" style={{ marginBottom: '4px' }}>
+              <p className="hero-countdown-digits">
                 {qibla.bearingDeg.toFixed(1)}° {qibla.cardinal}
               </p>
               {sensorState.status === 'active' && sensorState.headingDeg !== null && (

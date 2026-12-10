@@ -141,6 +141,48 @@ async function setupControlledNetworkMocks(
     });
   });
 
+  await page.route('https://geocoding-api.open-meteo.com/**', async (route) => {
+    if (options.isOffline?.()) {
+      await route.abort('internetdisconnected');
+      return;
+    }
+    const url = new URL(route.request().url());
+    const name = (url.searchParams.get('name') ?? '').toLowerCase();
+    const results = name.startsWith('lon')
+      ? [
+          {
+            id: 101,
+            name: 'London',
+            latitude: 51.5074,
+            longitude: -0.1278,
+            admin1: 'England',
+            country: 'United Kingdom',
+            feature_code: 'PPLC',
+            population: 8900000,
+          },
+        ]
+      : name.startsWith('silc')
+        ? [
+            {
+              id: 1256287,
+              name: 'Silchar',
+              latitude: 24.82733,
+              longitude: 92.79787,
+              admin1: 'Assam',
+              country: 'India',
+              feature_code: 'PPL',
+              population: 178865,
+            },
+          ]
+        : [];
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ results }),
+    });
+  });
+
   await page.route('https://nominatim.openstreetmap.org/**', async (route) => {
     if (options.isOffline?.()) {
       await route.abort('internetdisconnected');
@@ -200,8 +242,8 @@ function attachErrorCollectors(page: Page) {
   return errors;
 }
 
-test.describe('Salah Timings E2E & Accessibility Suite', () => {
-  test('onboarding skip, city search, GPS granted & denied, next-prayer display, calendar & Qibla', async ({ page }) => {
+test.describe('Salah Clock E2E & Accessibility Suite', () => {
+  test('onboarding skip, real-time partial city autocomplete, saved delete, GPS, calendar & Qibla', async ({ page }) => {
     const errors = attachErrorCollectors(page);
     const nominatimCalls: string[] = [];
 
@@ -251,7 +293,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     });
 
     await page.goto('./');
-    await expect(page.getByRole('heading', { name: /Welcome to Salah Timings/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
 
     const geoCallsBefore = await page.evaluate(() => (window as unknown as { __geoCalls: number }).__geoCalls);
     expect(geoCallsBefore).toBe(0);
@@ -268,26 +310,21 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
     await expect(page.getByText(/Final Third \(Most Beneficial\)/i)).toBeVisible();
 
-    // City search via Location dialog (keyboard + explicit submit)
+    // Real-time partial prefix autocomplete via Location dialog (zero Nominatim requests)
     await page.getByRole('button', { name: /Change location, current:/i }).click();
     const dialog = page.getByRole('dialog', { name: /Choose Location/i });
     await expect(dialog).toBeVisible();
 
-    await dialog.getByLabel(/Search for a city or town/i).fill('London');
-    // Typing opens dropdown suggestion prompt without calling Nominatim
-    await expect(dialog.getByRole('button', { name: /Search cities for “London”/i })).toBeVisible();
-    expect(nominatimCalls.length).toBe(0);
-
-    await dialog.getByRole('button', { name: /^Search$/i }).click();
-    await expect(dialog.getByText(/Fetched locations/i)).toBeVisible();
+    await dialog.getByLabel(/Search for a city or town/i).fill('Lon');
     await expect(dialog.getByText(/London, England, United Kingdom/i)).toBeVisible();
-    expect(nominatimCalls.length).toBe(1);
+    await expect(dialog.getByText(/51\.5074/)).toBeHidden();
+    expect(nominatimCalls.length).toBe(0);
 
     await dialog.getByRole('button', { name: /London, England, United Kingdom/i }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('button', { name: /Change location, current: London/i })).toBeVisible();
 
-    // Verify saved locations (including Default fallback) can be deleted
+    // Verify saved locations (including Default Barak Valley) can be deleted
     await page.getByRole('button', { name: /Change location, current:/i }).click();
     const savedDialog = page.getByRole('dialog', { name: /Choose Location/i });
     const removeDefaultBtn = savedDialog.getByRole('button', { name: /Remove saved location Barak Valley/i });
@@ -336,6 +373,12 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-onboarding.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
     await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
@@ -423,6 +466,18 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       darkResults.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
     ).toEqual([]);
 
+    // Reset all on Settings returns immediately to Set Your Location and re-onboarding lands on Today
+    await page
+      .getByRole('navigation', { name: /Primary navigation/i })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    await page.getByRole('button', { name: /Reset all/i }).click();
+    await page.getByRole('button', { name: /Confirm reset/i }).click();
+    await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
+    await page.getByRole('button', { name: /Use default:/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page).toHaveURL(/\/salah-timings\/$/);
+
     expect(errors).toEqual([]);
   });
 
@@ -432,6 +487,12 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page, { isOffline: () => simulatedOffline });
 
     await page.goto('./');
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-onboarding.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
     await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
@@ -471,6 +532,12 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-onboarding.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
     await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
@@ -498,10 +565,8 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-night.png`, fullPage: true });
         await page.getByRole('button', { name: /Change location, current:/i }).click();
         await expect(page.getByRole('dialog', { name: /Choose Location/i })).toBeVisible();
-        await page.getByRole('dialog').getByLabel(/Search for a city or town/i).fill('London');
-        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-location-typing.png` });
-        await page.getByRole('dialog').getByRole('button', { name: /^Search$/i }).click();
-        await expect(page.getByRole('dialog').getByText(/London, England, United Kingdom/i)).toBeVisible();
+        await page.getByRole('dialog').getByLabel(/Search for a city or town/i).fill('silc');
+        await expect(page.getByRole('dialog').getByText(/Silchar, Assam, India/i)).toBeVisible();
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-location.png` });
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toBeHidden();

@@ -76,10 +76,10 @@ export function buildMonthlyIcs(
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Salah Timings//Prayer Schedule//EN',
+    'PRODID:-//Salah Clock//Prayer Schedule//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${escapeIcsText(`Salah Timings — ${location.displayName}`)}`,
+    `X-WR-CALNAME:${escapeIcsText(`Salah Clock — ${location.displayName}`)}`,
   ];
 
   for (const day of days) {
@@ -89,7 +89,7 @@ export function buildMonthlyIcs(
       }
       const startMs = day.instantsMs[prayer];
       const endMs = startMs + 15 * 60_000;
-      const uid = `${day.dateKey}-${prayer.toLowerCase()}-${location.latitude.toFixed(4)}-${location.longitude.toFixed(4)}@salah-timings.local`;
+      const uid = `${day.dateKey}-${prayer.toLowerCase()}-${location.latitude.toFixed(4)}-${location.longitude.toFixed(4)}@salah-clock.local`;
       const offsetMin = day.appliedOffsets[prayer];
       const offsetNote =
         offsetMin !== 0

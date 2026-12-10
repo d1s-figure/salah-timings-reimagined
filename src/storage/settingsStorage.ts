@@ -75,7 +75,7 @@ export function createDefaultSettings(): UserSettings {
     version: 1,
     onboardingCompleted: false,
     location: { ...APP_CONFIG.defaultLocation },
-    savedLocations: [{ ...APP_CONFIG.defaultLocation, isFavorite: true }],
+    savedLocations: [],
     calculationMethod: 'auto',
     shafaq: 'general',
     asrSchool: 0,

@@ -55,7 +55,11 @@ function extractPlaceParts(item: z.infer<typeof NominatimItemSchema>): {
   if (region && region.toLowerCase() !== primaryCity.toLowerCase()) {
     parts.push(region);
   }
-  if (country && country.toLowerCase() !== (region ?? '').toLowerCase()) {
+  if (
+    country &&
+    country.toLowerCase() !== primaryCity.toLowerCase() &&
+    country.toLowerCase() !== (region ?? '').toLowerCase()
+  ) {
     parts.push(country);
   }
 

@@ -30,11 +30,15 @@ export function PrivacyAboutView({ onOpenSettings }: PrivacyAboutViewProps) {
             using your selected coordinates, date, and calculation method.
           </li>
           <li>
-            <strong>City search:</strong> Explicit searches query{' '}
+            <strong>City search &amp; GPS lookup:</strong> City autocomplete uses{' '}
+            <a href={APP_CONFIG.links.openMeteo} target="_blank" rel="noopener noreferrer">
+              Open-Meteo Geocoding API
+            </a>{' '}
+            (GeoNames, CC BY 4.0); GPS coordinate lookup uses{' '}
             <a href={APP_CONFIG.links.osmCopyright} target="_blank" rel="noopener noreferrer">
               OpenStreetMap Nominatim
             </a>{' '}
-            (ODbL 1.0) and cache locally.
+            (ODbL 1.0) and caches locally.
           </li>
           <li>
             <strong>Qibla:</strong> Calculated 100% locally on your device.

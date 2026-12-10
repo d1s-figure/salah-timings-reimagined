@@ -522,7 +522,7 @@ export function SettingsView({
                 onClick={() => void pwa.promptInstall()}
               >
                 <Download size={16} aria-hidden="true" />
-                <span>Install Salah Timings</span>
+                <span>Install {`Salah Clock`}</span>
               </button>
             ) : (
               <p className="field-hint" style={{ margin: 0 }}>

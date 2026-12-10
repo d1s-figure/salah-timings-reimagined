@@ -65,10 +65,14 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
   const handleExportCsv = () => {
     if (days.length === 0) return;
     const csv = buildMonthlyCsv(days, settings.location, settings.timeFormat);
-    const safeSlug = settings.location.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const safeSlug =
+      settings.location.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'location';
     triggerFileDownload(
       csv,
-      `salah-timings-${safeSlug}-${yearMonth.year}-${String(yearMonth.month).padStart(2, '0')}.csv`,
+      `salah-clock-${safeSlug}-${yearMonth.year}-${String(yearMonth.month).padStart(2, '0')}.csv`,
       'text/csv;charset=utf-8',
     );
     showToast(`Exported ${monthLabel} CSV schedule.`, 'success');
@@ -77,10 +81,14 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
   const handleExportIcs = () => {
     if (days.length === 0) return;
     const ics = buildMonthlyIcs(days, settings.location);
-    const safeSlug = settings.location.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const safeSlug =
+      settings.location.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'location';
     triggerFileDownload(
       ics,
-      `salah-timings-${safeSlug}-${yearMonth.year}-${String(yearMonth.month).padStart(2, '0')}.ics`,
+      `salah-clock-${safeSlug}-${yearMonth.year}-${String(yearMonth.month).padStart(2, '0')}.ics`,
       'text/calendar;charset=utf-8',
     );
     showToast(`Exported ${monthLabel} iCalendar (.ics) file.`, 'success');
@@ -318,6 +326,7 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                             padding: '4px 0',
                             fontWeight: isToday || isSelected ? 700 : 500,
                             textAlign: 'left',
+                            minWidth: '44px',
                             minHeight: '44px',
                           }}
                         >
@@ -326,7 +335,7 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                         </button>
                       </td>
                       <td>
-                        {day.hijri.day} {day.hijri.monthEn.slice(0, 4)}
+                        {day.hijri.day} {day.hijri.monthEn}
                       </td>
                       {PRAYER_NAMES.map((prayer) => (
                         <td key={prayer}>
@@ -358,7 +367,7 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                 <li key={day.dateKey}>
                   <button
                     type="button"
-                    className={`prayer-row ${isSelected ? 'prayer-row-next' : ''} ${isToday ? 'prayer-row-active' : ''}`}
+                    className={`prayer-row ${isToday ? 'prayer-row-active' : isSelected ? 'prayer-row-next' : ''}`}
                     style={{ width: '100%', textAlign: 'left', display: 'grid', gap: 'var(--space-2)' }}
                     onClick={() => setSelectedDateKey(day.dateKey)}
                     aria-pressed={isSelected}

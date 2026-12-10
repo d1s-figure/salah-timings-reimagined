@@ -112,6 +112,7 @@ export function App() {
     queryParams,
     offsets: settings.prayerOffsets,
     locationDateKey,
+    enabled: settings.onboardingCompleted,
     onResolvedTimezone: updateLocationTimezone,
   });
 
@@ -123,7 +124,7 @@ export function App() {
   );
 
   useInAppReminders({
-    today: todayQuery.data?.today ?? null,
+    today: settings.onboardingCompleted ? (todayQuery.data?.today ?? null) : null,
     locationName: settings.location.name,
     nowMs,
     reminders: settings.reminders,
@@ -137,7 +138,7 @@ export function App() {
     showToast(`Location updated to ${loc.displayName}.`, 'success');
   };
 
-  const resolvedTz = todayQuery.data?.timezone ?? settings.location.timezone ?? 'Asia/Kolkata';
+  const resolvedTz = todayQuery.data?.timezone ?? settings.location.timezone ?? 'UTC';
   const resolvedTodayKey = todayQuery.data?.todayDateKey ?? locationDateKey;
 
   return (
@@ -149,93 +150,111 @@ export function App() {
       <header className="app-header">
         <div className="app-header-inner">
           <div className="brand-group">
-            <button
-              type="button"
-              className="brand-mark-btn"
-              onClick={() => navigate('today')}
-              aria-label={`${APP_CONFIG.appName} — go to Today`}
-            >
-              <img
-                src={`${APP_CONFIG.basePath}icon.svg`}
-                alt=""
-                width={38}
-                height={38}
-                aria-hidden="true"
-                style={{ borderRadius: '9px' }}
-              />
-              <span className="brand-title">{APP_CONFIG.appName}</span>
-            </button>
-
-            <nav className="desktop-nav" aria-label="Primary navigation">
+            {settings.onboardingCompleted ? (
               <button
                 type="button"
-                className="nav-pill"
-                aria-current={activeTab === 'today' ? 'page' : undefined}
+                className="brand-mark-btn"
                 onClick={() => navigate('today')}
+                aria-label={`${APP_CONFIG.appName} — go to Today`}
               >
-                <Sun size={16} aria-hidden="true" />
-                <span>Today</span>
+                <img
+                  src={`${APP_CONFIG.basePath}icon.svg`}
+                  alt=""
+                  width={38}
+                  height={38}
+                  aria-hidden="true"
+                  style={{ borderRadius: '9px' }}
+                />
+                <span className="brand-title">{APP_CONFIG.appName}</span>
               </button>
-              <button
-                type="button"
-                className="nav-pill"
-                aria-current={activeTab === 'calendar' ? 'page' : undefined}
-                onClick={() => navigate('calendar')}
-              >
-                <Calendar size={16} aria-hidden="true" />
-                <span>Calendar</span>
-              </button>
-              <button
-                type="button"
-                className="nav-pill"
-                aria-current={activeTab === 'qibla' ? 'page' : undefined}
-                onClick={() => navigate('qibla')}
-              >
-                <Compass size={16} aria-hidden="true" />
-                <span>Qibla</span>
-              </button>
-              <button
-                type="button"
-                className="nav-pill"
-                aria-current={activeTab === 'settings' ? 'page' : undefined}
-                onClick={() => navigate('settings')}
-              >
-                <SettingsIcon size={16} aria-hidden="true" />
-                <span>Settings</span>
-              </button>
-              <button
-                type="button"
-                className="nav-pill"
-                aria-current={activeTab === 'privacy' ? 'page' : undefined}
-                onClick={() => navigate('privacy')}
-              >
-                <ShieldCheck size={16} aria-hidden="true" />
-                <span>Privacy</span>
-              </button>
-            </nav>
+            ) : (
+              <div className="brand-mark-btn" style={{ cursor: 'default' }}>
+                <img
+                  src={`${APP_CONFIG.basePath}icon.svg`}
+                  alt=""
+                  width={38}
+                  height={38}
+                  aria-hidden="true"
+                  style={{ borderRadius: '9px' }}
+                />
+                <span className="brand-title">{APP_CONFIG.appName}</span>
+              </div>
+            )}
+
+            {settings.onboardingCompleted && (
+              <nav className="desktop-nav" aria-label="Primary navigation">
+                <button
+                  type="button"
+                  className="nav-pill"
+                  aria-current={activeTab === 'today' ? 'page' : undefined}
+                  onClick={() => navigate('today')}
+                >
+                  <Sun size={16} aria-hidden="true" />
+                  <span>Today</span>
+                </button>
+                <button
+                  type="button"
+                  className="nav-pill"
+                  aria-current={activeTab === 'calendar' ? 'page' : undefined}
+                  onClick={() => navigate('calendar')}
+                >
+                  <Calendar size={16} aria-hidden="true" />
+                  <span>Calendar</span>
+                </button>
+                <button
+                  type="button"
+                  className="nav-pill"
+                  aria-current={activeTab === 'qibla' ? 'page' : undefined}
+                  onClick={() => navigate('qibla')}
+                >
+                  <Compass size={16} aria-hidden="true" />
+                  <span>Qibla</span>
+                </button>
+                <button
+                  type="button"
+                  className="nav-pill"
+                  aria-current={activeTab === 'settings' ? 'page' : undefined}
+                  onClick={() => navigate('settings')}
+                >
+                  <SettingsIcon size={16} aria-hidden="true" />
+                  <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  className="nav-pill"
+                  aria-current={activeTab === 'privacy' ? 'page' : undefined}
+                  onClick={() => navigate('privacy')}
+                >
+                  <ShieldCheck size={16} aria-hidden="true" />
+                  <span>Privacy</span>
+                </button>
+              </nav>
+            )}
           </div>
 
-          <div className="header-actions">
-            <button
-              type="button"
-              className="location-chip-btn"
-              onClick={() => setLocationDialogOpen(true)}
-              aria-label={`Change location, current: ${settings.location.displayName}`}
-            >
-              <MapPin size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
-              <span className="location-chip-text">{settings.location.name}</span>
-            </button>
+          {settings.onboardingCompleted && (
+            <div className="header-actions">
+              <button
+                type="button"
+                className="location-chip-btn"
+                onClick={() => setLocationDialogOpen(true)}
+                aria-label={`Change location, current: ${settings.location.displayName}`}
+              >
+                <MapPin size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span className="location-chip-text">{settings.location.name}</span>
+              </button>
 
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Refresh timings"
-              disabled={todayQuery.isFetching}
-              onClick={() => void todayQuery.forceRefresh()}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-            </button>
-          </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Refresh timings"
+                disabled={todayQuery.isFetching}
+                onClick={() => void todayQuery.forceRefresh()}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -273,8 +292,14 @@ export function App() {
           </div>
         )}
 
-        {!settings.onboardingCompleted && activeTab === 'today' ? (
-          <OnboardingView onComplete={(loc) => completeOnboarding(loc)} />
+        {!settings.onboardingCompleted ? (
+          <OnboardingView
+            onComplete={(loc) => {
+              completeOnboarding(loc);
+              setLocationDialogOpen(false);
+              navigate('today');
+            }}
+          />
         ) : activeTab === 'today' ? (
           <TodayView
             bundle={todayQuery.data}
@@ -295,6 +320,7 @@ export function App() {
           >
             {activeTab === 'calendar' ? (
               <CalendarView
+                key={`${settings.location.id}:${resolvedTz}`}
                 activeTimezone={resolvedTz}
                 todayDateKey={resolvedTodayKey}
                 nowMs={nowMs}
@@ -320,48 +346,50 @@ export function App() {
       </footer>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button
-          type="button"
-          className="mobile-nav-btn"
-          aria-current={activeTab === 'today' ? 'page' : undefined}
-          onClick={() => navigate('today')}
-        >
-          <Sun size={18} aria-hidden="true" />
-          <span>Today</span>
-        </button>
-        <button
-          type="button"
-          className="mobile-nav-btn"
-          aria-current={activeTab === 'calendar' ? 'page' : undefined}
-          onClick={() => navigate('calendar')}
-        >
-          <Calendar size={18} aria-hidden="true" />
-          <span>Calendar</span>
-        </button>
-        <button
-          type="button"
-          className="mobile-nav-btn"
-          aria-current={activeTab === 'qibla' ? 'page' : undefined}
-          onClick={() => navigate('qibla')}
-        >
-          <Compass size={18} aria-hidden="true" />
-          <span>Qibla</span>
-        </button>
-        <button
-          type="button"
-          className="mobile-nav-btn"
-          aria-current={activeTab === 'settings' || activeTab === 'privacy' ? 'page' : undefined}
-          onClick={() => navigate('settings')}
-        >
-          <SettingsIcon size={18} aria-hidden="true" />
-          <span>Settings</span>
-        </button>
-      </nav>
+      {settings.onboardingCompleted && (
+        <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            aria-current={activeTab === 'today' ? 'page' : undefined}
+            onClick={() => navigate('today')}
+          >
+            <Sun size={18} aria-hidden="true" />
+            <span>Today</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            aria-current={activeTab === 'calendar' ? 'page' : undefined}
+            onClick={() => navigate('calendar')}
+          >
+            <Calendar size={18} aria-hidden="true" />
+            <span>Calendar</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            aria-current={activeTab === 'qibla' ? 'page' : undefined}
+            onClick={() => navigate('qibla')}
+          >
+            <Compass size={18} aria-hidden="true" />
+            <span>Qibla</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-nav-btn"
+            aria-current={activeTab === 'settings' || activeTab === 'privacy' ? 'page' : undefined}
+            onClick={() => navigate('settings')}
+          >
+            <SettingsIcon size={18} aria-hidden="true" />
+            <span>Settings</span>
+          </button>
+        </nav>
+      )}
 
       {/* Location Switcher Dialog */}
       <AccessibleDialog
-        open={locationDialogOpen}
+        open={locationDialogOpen && settings.onboardingCompleted}
         title="Choose Location"
         onClose={closeLocationDialog}
       >

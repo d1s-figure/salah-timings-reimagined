@@ -24,7 +24,7 @@ function githubPagesSpaFallbackPlugin(basePath: string): Plugin {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Salah Timings</title>
+    <title>Salah Clock</title>
     <script>
       (function () {
         var base = ${escapedBase};
@@ -64,8 +64,8 @@ export default defineConfig(({ mode }) => {
         injectRegister: false,
         includeAssets: [],
         manifest: {
-          name: 'Salah Timings',
-          short_name: 'Salah Timings',
+          name: 'Salah Clock',
+          short_name: 'Salah Clock',
           description:
             'A calm, privacy-conscious prayer companion with verified calculation methods, timezone-accurate countdowns, monthly schedules, and Qibla bearing.',
           theme_color: '#071312',

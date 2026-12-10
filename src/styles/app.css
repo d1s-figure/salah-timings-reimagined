@@ -518,10 +518,13 @@ a:hover {
 }
 
 .hero-countdown-block {
-  margin: var(--space-5) 0;
-  padding: var(--space-4) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 0 0;
   border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 0;
 }
 
 .hero-eyebrow {
@@ -531,25 +534,26 @@ a:hover {
   letter-spacing: 0.09em;
   color: var(--text-muted);
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .hero-prayer-name {
-  margin: var(--space-1) 0;
+  margin: 0;
   font-family: var(--font-serif);
   font-size: clamp(2rem, 6vw, 2.75rem);
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.08;
   color: var(--text-primary);
 }
 
 .hero-countdown-digits {
-  margin: var(--space-2) 0 var(--space-1);
+  margin: 0;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: clamp(1.85rem, 8vw, 3.1rem);
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1.05;
   color: var(--accent-teal);
 }
 
@@ -558,8 +562,9 @@ a:hover {
 }
 
 .hero-subline {
-  margin: var(--space-1) 0 0;
+  margin: 0;
   font-size: 0.92rem;
+  line-height: 1.35;
   color: var(--text-secondary);
 }
 
@@ -568,7 +573,7 @@ a:hover {
   align-items: center;
   gap: 6px;
   margin-top: var(--space-3);
-  padding: 6px 14px;
+  padding: 7px 14px;
   border-radius: var(--radius-md);
   font-size: 0.96rem;
   font-weight: 600;
@@ -583,32 +588,42 @@ a:hover {
   color: var(--text-primary);
 }
 
-/* Day Progress Bar */
-.day-progress-wrap {
-  margin-top: var(--space-4);
-}
-
-.day-progress-labels {
+.qibla-bearing-block {
   display: flex;
-  justify-content: space-between;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  margin-bottom: var(--space-2);
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
-.day-progress-track {
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
+@keyframes interiorActiveGlow {
+  0%,
+  100% {
+    box-shadow: inset 0 0 10px rgba(78, 168, 153, 0.1);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 24px rgba(78, 168, 153, 0.28),
+      inset 0 0 6px rgba(201, 165, 92, 0.14);
+  }
 }
 
-.day-progress-fill {
-  height: 100%;
-  background: var(--accent-teal);
-  border-radius: var(--radius-pill);
-  transition: width var(--transition-base);
+.prayer-active-glow {
+  animation: interiorActiveGlow 3.6s ease-in-out infinite;
+}
+
+[data-theme='light'] .prayer-active-glow {
+  animation-name: interiorActiveGlowLight;
+}
+
+@keyframes interiorActiveGlowLight {
+  0%,
+  100% {
+    box-shadow: inset 0 0 10px rgba(13, 110, 99, 0.08);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 22px rgba(13, 110, 99, 0.2),
+      inset 0 0 6px rgba(168, 118, 24, 0.12);
+  }
 }
 
 /* Timetable List */
@@ -649,13 +664,6 @@ a:hover {
 .prayer-row-passed .prayer-row-name,
 .prayer-row-passed .prayer-row-time {
   color: var(--text-secondary);
-}
-
-.prayer-row-name-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
 }
 
 .prayer-row-name {
@@ -884,11 +892,56 @@ a:hover {
   }
 }
 
-/* Location Search Dropdown */
+/* Location Search Input & Dropdown */
 .location-search-container {
   position: relative;
   display: grid;
   gap: var(--space-2);
+}
+
+.search-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.search-input-field {
+  padding-right: 44px;
+}
+
+.search-input-icon {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: color var(--transition-fast);
+}
+
+.search-input-icon-active {
+  color: var(--accent-teal);
+}
+
+@keyframes searchIconSpin {
+  0% {
+    transform: rotate(0deg) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+    opacity: 0.85;
+  }
+}
+
+.search-icon-spinning {
+  animation: searchIconSpin 0.9s linear infinite;
 }
 
 .location-dropdown {
@@ -901,15 +954,6 @@ a:hover {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
-}
-
-.location-dropdown-label {
-  padding: 2px var(--space-2);
-  font-size: 0.74rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
 }
 
 .location-dropdown-item {
@@ -931,14 +975,6 @@ a:hover {
 .location-dropdown-item:hover {
   background: var(--bg-subtle);
   border-color: var(--border-strong);
-}
-
-.location-dropdown-submit {
-  background: var(--status-live-bg);
-  border-color: var(--status-live-border);
-  color: var(--status-live-text);
-  font-weight: 600;
-  justify-content: flex-start;
 }
 
 .calendar-table-wrap {

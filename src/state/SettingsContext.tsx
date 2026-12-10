@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { APP_CONFIG } from '../config/appConfig';
 import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
 import type {
@@ -40,6 +41,7 @@ function resolveSystemTheme(): 'light' | 'dark' {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [initialLoad] = useState(() => loadSettings());
   const [settings, setSettings] = useState<UserSettings>(initialLoad.settings);
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(resolveSystemTheme);
@@ -101,17 +103,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const completeOnboarding = useCallback(
     (location?: SavedLocation) => {
       updateAndPersist((prev) => {
-        if (!location) {
-          return { ...prev, onboardingCompleted: true };
-        }
-        const merged = mergeSavedLocations(prev.savedLocations, {
-          ...location,
-          lastUsedAt: Date.now(),
-        });
+        const chosen: SavedLocation = location
+          ? { ...location, lastUsedAt: Date.now() }
+          : { ...APP_CONFIG.defaultLocation, lastUsedAt: Date.now() };
+        const merged = mergeSavedLocations(prev.savedLocations, chosen);
         return {
           ...prev,
           onboardingCompleted: true,
-          location: { ...location, lastUsedAt: Date.now() },
+          location: chosen,
           savedLocations: merged,
         };
       });
@@ -122,12 +121,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const selectLocation = useCallback(
     (location: SavedLocation) => {
       const stamped: SavedLocation = { ...location, lastUsedAt: Date.now() };
-      updateAndPersist((prev) => ({
-        ...prev,
-        onboardingCompleted: true,
-        location: stamped,
-        savedLocations: mergeSavedLocations(prev.savedLocations, stamped),
-      }));
+      updateAndPersist((prev) => {
+        const existingMatch = prev.savedLocations.find((loc) => isSamePlace(loc, stamped));
+        const resolvedLocation: SavedLocation = {
+          ...stamped,
+          timezone: stamped.timezone ?? existingMatch?.timezone,
+        };
+        return {
+          ...prev,
+          onboardingCompleted: true,
+          location: resolvedLocation,
+          savedLocations: mergeSavedLocations(prev.savedLocations, resolvedLocation),
+        };
+      });
     },
     [updateAndPersist],
   );
@@ -177,20 +183,39 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const removeSavedLocation = useCallback(
     (locationId: string) => {
+      const deletingCurrent = settings.location.id === locationId;
+      const remainingAfter = settings.savedLocations.filter((loc) => loc.id !== locationId);
+      const nextFallback = remainingAfter[0];
+
       updateAndPersist((prev) => {
         const filtered = prev.savedLocations.filter((loc) => loc.id !== locationId);
-        const deletingCurrent = prev.location.id === locationId;
-        const nextLocation = deletingCurrent
-          ? (filtered[0] ?? APP_CONFIG.defaultLocation)
-          : prev.location;
+        const isCurrent = prev.location.id === locationId;
+        if (!isCurrent) {
+          return {
+            ...prev,
+            savedLocations: filtered,
+          };
+        }
+        if (filtered[0]) {
+          return {
+            ...prev,
+            location: filtered[0],
+            savedLocations: filtered,
+          };
+        }
         return {
           ...prev,
-          location: nextLocation,
-          savedLocations: filtered,
+          onboardingCompleted: false,
+          location: { ...APP_CONFIG.defaultLocation },
+          savedLocations: [],
         };
       });
+
+      if (deletingCurrent && nextFallback) {
+        showToast(`Switched location to ${nextFallback.name}.`, 'info');
+      }
     },
-    [updateAndPersist],
+    [settings.location.id, settings.savedLocations, updateAndPersist, showToast],
   );
 
   const setCalculationMethod = useCallback(
@@ -273,15 +298,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const clearCacheOnly = useCallback(async () => {
     await clearAllCachedSchedules();
+    queryClient.removeQueries({ queryKey: ['schedule'] });
     showToast('Cleared cached daily, monthly, and geocoding schedules.', 'success');
-  }, [showToast]);
+  }, [queryClient, showToast]);
 
   const resetAllData = useCallback(async () => {
     await clearAllCachedSchedules();
+    queryClient.removeQueries({ queryKey: ['schedule'] });
     const fresh = resetStoredSettings();
     setSettings(fresh);
     showToast('All local data and settings have been reset.', 'success');
-  }, [showToast]);
+  }, [queryClient, showToast]);
 
   const queryParams = useMemo<ScheduleQueryParams>(
     () => ({

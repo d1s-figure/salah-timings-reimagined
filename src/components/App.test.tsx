@@ -70,8 +70,8 @@ function renderApp() {
   );
 }
 
-describe('Salah Timings UI integration & security checks', () => {
-  it('never requests geolocation on initial load and renders onboarding with default skip', async () => {
+describe('Salah Clock UI integration & security checks', () => {
+  it('never requests geolocation on initial load and renders location setup with default skip', async () => {
     const geoSpy = vi.fn();
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -93,7 +93,7 @@ describe('Salah Timings UI integration & security checks', () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(screen.getByRole('heading', { name: /Welcome to Salah Timings/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Set Your Location/i })).toBeInTheDocument();
     expect(geoSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: /Use default:/i }));
@@ -108,21 +108,22 @@ describe('Salah Timings UI integration & security checks', () => {
   it('safely renders untrusted external geocoder strings as plain text and restores dialog focus', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes('nominatim')) {
+      if (url.includes('geocoding-api.open-meteo.com')) {
         return Promise.resolve(
           new Response(
-            JSON.stringify([
-              {
-                place_id: 999,
-                lat: '51.5074',
-                lon: '-0.1278',
-                display_name: '<img src=x onerror=alert(1)>London, UK',
-                address: {
-                  city: '<script>evil()</script>London',
+            JSON.stringify({
+              results: [
+                {
+                  id: 999,
+                  name: '<script>evil()</script>London',
+                  latitude: 51.5074,
+                  longitude: -0.1278,
                   country: 'United Kingdom',
+                  feature_code: 'PPLC',
+                  population: 8900000,
                 },
-              },
-            ]),
+              ],
+            }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           ),
         );
@@ -154,28 +155,17 @@ describe('Salah Timings UI integration & security checks', () => {
 
     const searchBox = screen.getByLabelText(/Search for a city or town/i);
     await user.type(searchBox, 'London');
-    // Wait >1100ms across live 1s clock tick to verify AccessibleDialog does not steal focus back to Close button
+    // Wait >1100ms across debounce + live 1s clock tick to verify dialog keeps focus on input and renders plain text
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1150));
     });
     expect(document.activeElement).toBe(searchBox);
 
-    // Typing alone must NOT fire Nominatim request!
-    const hasNominatimCall = vi.mocked(globalThis.fetch).mock.calls.some((call) => {
-      const arg = call[0];
-      const url = typeof arg === 'string' ? arg : arg instanceof URL ? arg.toString() : arg.url;
-      return url.includes('nominatim');
-    });
-    expect(hasNominatimCall).toBe(false);
-
-    await user.click(screen.getByRole('button', { name: /^Search$/i }));
-
     await waitFor(() => {
       expect(screen.getByText(/<script>evil\(\)<\/script>London, United Kingdom/i)).toBeInTheDocument();
     });
-    // Ensure no injected <img> or <script> element was created inside the dialog
+    // Ensure no injected <script> element was created inside the dialog
     expect(dialog.querySelector('script')).toBeNull();
-    expect(dialog.querySelector('img[src="x"]')).toBeNull();
 
     await user.keyboard('{Escape}');
     await waitFor(() => {

@@ -148,12 +148,17 @@ export function TodayView({
     .filter(Boolean)
     .join(' · ');
 
+  const relevantIshaMs =
+    night?.scope === 'ongoing-overnight'
+      ? bundle.yesterday?.instantsMs.Isha
+      : activeDay?.instantsMs.Isha;
+
   const firstThirdDisplayStartMs =
     night?.valid && night.nightStartMs !== undefined && night.firstThirdEndMs !== undefined
-      ? activeDay &&
-        activeDay.instantsMs.Isha >= night.nightStartMs &&
-        activeDay.instantsMs.Isha < night.firstThirdEndMs
-        ? activeDay.instantsMs.Isha
+      ? relevantIshaMs !== undefined &&
+        relevantIshaMs >= night.nightStartMs &&
+        relevantIshaMs < night.firstThirdEndMs
+        ? relevantIshaMs
         : night.nightStartMs
       : undefined;
 
@@ -257,23 +262,39 @@ export function TodayView({
             {heroMetaLine}
           </p>
 
+          {!isOlderFallbackOnly && status && (
+            <div>
+              <span
+                className={
+                  status.activePrayer
+                    ? 'hero-active-pill prayer-active-glow'
+                    : 'hero-active-pill hero-active-pill-neutral'
+                }
+              >
+                {status.activePrayer
+                  ? `Current: ${status.activePrayer}`
+                  : 'Between Sunrise & Dhuhr'}
+              </span>
+            </div>
+          )}
+
           {/* Next Prayer Hero Countdown */}
-          <div className="hero-countdown-block" style={{ marginBottom: 0, borderBottom: 0, paddingBottom: 0 }}>
+          <div className="hero-countdown-block">
             {isOlderFallbackOnly ? (
-              <div>
+              <>
                 <p className="hero-eyebrow">Live countdown unavailable</p>
                 <p className="hero-subline">
                   Reconnect to load today’s timings for {settings.location.displayName}.
                 </p>
-              </div>
+              </>
             ) : status?.missingTomorrowForNextFajr ? (
-              <div>
-                <p className="hero-eyebrow">Next obligatory prayer · Tomorrow</p>
+              <>
+                <p className="hero-eyebrow">Next prayer · Tomorrow</p>
                 <p className="hero-prayer-name">Fajr</p>
                 <p className="hero-subline">Tomorrow’s Fajr timing is unavailable right now.</p>
-              </div>
+              </>
             ) : status && status.nextPrayer && status.nextPrayerInstantMs !== null ? (
-              <div>
+              <>
                 <p className="hero-eyebrow">
                   Next prayer{status.nextPrayerDay === 'tomorrow' ? ' · Tomorrow' : ''}
                 </p>
@@ -296,18 +317,7 @@ export function TodayView({
                     {formatTimeInZone(status.nextPrayerInstantMs, tz, settings.timeFormat)}
                   </strong>
                 </p>
-                <div
-                  className={
-                    status.activePrayer
-                      ? 'hero-active-pill'
-                      : 'hero-active-pill hero-active-pill-neutral'
-                  }
-                >
-                  {status.activePrayer
-                    ? `Current: ${status.activePrayer}`
-                    : 'Between Sunrise & Dhuhr'}
-                </div>
-              </div>
+              </>
             ) : null}
           </div>
         </section>
@@ -357,7 +367,7 @@ export function TodayView({
 
               const rowClass =
                 rowState === 'active'
-                  ? 'prayer-row prayer-row-active'
+                  ? 'prayer-row prayer-row-active prayer-active-glow'
                   : rowState === 'next'
                     ? 'prayer-row prayer-row-next'
                     : rowState === 'passed'
@@ -494,13 +504,12 @@ export function TodayView({
         </section>
       )}
 
-      {/* Subtle one-line method + mosque note */}
+      {/* Subtle centered calculation summary */}
       <p
         className="field-hint"
         style={{ margin: 0, textAlign: 'center', fontSize: '0.8rem' }}
       >
-        {displayDay.meta.methodName} · {getAsrSchoolLabel(displayDay.meta.school)} · Calculated
-        estimates; follow your local mosque.
+        {displayDay.meta.methodName} · {getAsrSchoolLabel(displayDay.meta.school)}
       </p>
     </div>
   );

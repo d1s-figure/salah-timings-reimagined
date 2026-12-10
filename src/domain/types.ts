@@ -197,6 +197,7 @@ export interface GeocodingPlace {
   displayName: string;
   latitude: number;
   longitude: number;
+  timezone?: string;
   category?: string;
-  provider: 'nominatim' | 'custom';
+  provider: 'openmeteo' | 'nominatim' | 'custom';
 }

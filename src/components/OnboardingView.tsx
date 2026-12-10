@@ -21,14 +21,14 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
             style={{
               margin: 0,
               fontFamily: 'var(--font-serif)',
-              fontSize: 'clamp(1.7rem, 5vw, 2.2rem)',
+              fontSize: 'clamp(1.6rem, 5vw, 2.1rem)',
               lineHeight: 1.15,
             }}
           >
-            Welcome to {APP_CONFIG.appName}
+            Set Your Location
           </h1>
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-            Set your location to load prayer times and Qibla direction.
+            Choose your city for {APP_CONFIG.appName}.
           </p>
         </div>
 

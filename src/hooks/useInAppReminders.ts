@@ -70,7 +70,7 @@ export function useInAppReminders(options: {
       const deltaMs = nowMs - triggerMs;
       // Trigger only within a tight 15s arrival window so opening the app hours later does not fire stale alarms
       if (deltaMs >= 0 && deltaMs < 15_000) {
-        const key = `${today.dateKey}|${prayer}|${reminders.leadMinutes}`;
+        const key = `${today.dateKey}|${prayer}|${prayerMs}|${reminders.leadMinutes}|${locationName}`;
         if (firedRef.current.has(key)) {
           continue;
         }

@@ -90,8 +90,9 @@ const GeocodingPlaceSchema: z.ZodType<GeocodingPlace> = z.object({
   displayName: z.string().min(1),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+  timezone: z.string().min(1).max(100).optional(),
   category: z.string().optional(),
-  provider: z.enum(['nominatim', 'custom']),
+  provider: z.enum(['openmeteo', 'nominatim', 'custom']),
 });
 
 const GeocodeCacheRecordSchema = z.object({

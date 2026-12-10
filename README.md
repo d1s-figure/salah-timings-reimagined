@@ -1,4 +1,4 @@
-# Salah Timings
+# Salah Clock
 
 A calm, privacy-conscious, timezone-accurate prayer times Progressive Web App (PWA).
 
@@ -65,7 +65,8 @@ Centralized defaults live in [`src/config/appConfig.ts`](src/config/appConfig.ts
 | --- | --- | --- |
 | `VITE_BASE_PATH` | `/salah-timings/` | Deployment base path (`/salah-timings/` by default for GitHub Pages project site; set `/` for root or custom domains). |
 | `VITE_ALADHAN_BASE_URL` | `https://api.aladhan.com/v1` | Prayer timings API base URL. |
-| `VITE_NOMINATIM_BASE_URL` | `https://nominatim.openstreetmap.org` | Default geocoder base URL. |
+| `VITE_OPEN_METEO_GEOCODING_URL` | `https://geocoding-api.open-meteo.com/v1` | Default live autocomplete geocoder URL. |
+| `VITE_NOMINATIM_BASE_URL` | `https://nominatim.openstreetmap.org` | GPS reverse-lookup geocoder URL. |
 | `VITE_NOMINATIM_EMAIL` | *(unset)* | Optional contact email passed on Nominatim queries per OSMF policy. |
 | `VITE_CUSTOM_GEOCODER_URL` | *(unset)* | Optional self-hosted or hosted geocoder base URL implementing `/search` and `/reverse`. |
 
@@ -90,12 +91,11 @@ The repository includes [`.github/workflows/deploy.yml`](.github/workflows/deplo
 1. Implement `GeocodingProvider` from [`src/geocoding/types.ts`](src/geocoding/types.ts) (`search` and `reverse` returning `GeocodingPlace`).
 2. Wire your provider inside `getActiveGeocodingProvider()` in [`src/geocoding/geocodingService.ts`](src/geocoding/geocodingService.ts) (or configure `VITE_CUSTOM_GEOCODER_URL` for a hosted `/search` and `/reverse` JSON service).
 
-### Public Nominatim Production Limitations
-By default, city search uses OpenStreetMap's public Nominatim endpoint in strict compliance with the [OSMF Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/):
-- **Explicit submit only** (no character-by-character client-side autocomplete).
-- Client-side **1.1s minimum interval** rate limit and IndexedDB caching of repeated queries.
-- OpenStreetMap attribution displayed with results and in Privacy & Methodology.
-- For high-traffic production deployments or live autocomplete, host your own Nominatim/Photon instance or proxy and point `VITE_CUSTOM_GEOCODER_URL` to it.
+### Geocoding Architecture
+By default:
+- Real-time prefix city autocomplete uses the CORS-enabled [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) (GeoNames data, CC BY 4.0) with debouncing, request cancellation, and IndexedDB caching.
+- One-off GPS reverse geocoding uses [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) strictly rate-limited with a safe coordinate fallback (`Current location`).
+- You can configure `VITE_CUSTOM_GEOCODER_URL` for any self-hosted `/search` and `/reverse` JSON service.
 
 ### Updating Prayer API Providers & Cache Schemas
 - **API transport & schemas:** Update [`src/api/aladhanClient.ts`](src/api/aladhanClient.ts) and [`src/api/aladhanSchemas.ts`](src/api/aladhanSchemas.ts) to map new provider responses into `RawPrayerDay`.
@@ -115,7 +115,7 @@ By default, city search uses OpenStreetMap's public Nominatim endpoint in strict
 ## Attributions
 
 - Prayer calculations: [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api)
-- Geocoding data: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)
+- Geocoding data: [Open-Meteo Geocoding / GeoNames](https://open-meteo.com/en/docs/geocoding-api) (CC BY 4.0) & [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)
 - Self-hosted fonts: Newsreader, Plus Jakarta Sans, and JetBrains Mono (Fontsource, SIL OFL 1.1)
 - Icons: Lucide Icons (ISC License)
 

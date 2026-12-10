@@ -124,63 +124,89 @@ async function fetchJsonOnce(
   }, timeoutMs);
 
   let response: Response;
+  let rawText: string;
+  let contentType = '';
+  let isJsonContentType = false;
+
   try {
-    response = await fetch(url.toString(), {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        ...headers,
-      },
-      signal: attemptController.signal,
-    });
-  } catch (err) {
+    try {
+      response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...headers,
+        },
+        signal: attemptController.signal,
+      });
+    } catch (err) {
+      if (timeoutState.timedOut) {
+        throw new ApiError({
+          category: 'timeout',
+          message: `Request timed out after ${timeoutMs}ms: ${url.origin}${url.pathname}`,
+          userMessage: 'The request took too long to respond. Please try again.',
+          cause: err,
+        });
+      }
+      if (
+        attemptController.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        throw new ApiError({
+          category: 'aborted',
+          message: 'Request aborted by caller.',
+          userMessage: 'Request was cancelled.',
+          cause: err,
+        });
+      }
+      const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+      throw new ApiError({
+        category: 'network',
+        message: `Network request failed for ${url.origin}${url.pathname}`,
+        userMessage: offline
+          ? 'You appear to be offline. Connect to the internet and try again.'
+          : 'Could not reach the service (it may be temporarily unavailable). Please try again shortly.',
+        cause: err,
+      });
+    }
+
+    contentType = response.headers.get('content-type') ?? '';
+    isJsonContentType = /\bapplication\/(?:json|problem\+json)\b/i.test(contentType);
+
+    try {
+      rawText = await response.text();
+    } catch (err) {
+      if (timeoutState.timedOut) {
+        throw new ApiError({
+          category: 'timeout',
+          message: `Response stream timed out after ${timeoutMs}ms: ${url.origin}${url.pathname}`,
+          userMessage: 'The request took too long to respond. Please try again.',
+          status: response.status,
+          cause: err,
+        });
+      }
+      if (
+        attemptController.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        throw new ApiError({
+          category: 'aborted',
+          message: 'Response read aborted by caller.',
+          userMessage: 'Request was cancelled.',
+          status: response.status,
+          cause: err,
+        });
+      }
+      throw new ApiError({
+        category: 'network',
+        message: `Failed to read response body (${response.status}).`,
+        userMessage: 'Connection was interrupted while loading data.',
+        status: response.status,
+        cause: err,
+      });
+    }
+  } finally {
     clearTimeout(timeoutHandle);
     parentSignal.removeEventListener('abort', onParentAbort);
-
-    if (timeoutState.timedOut) {
-      throw new ApiError({
-        category: 'timeout',
-        message: `Request timed out after ${timeoutMs}ms: ${url.origin}${url.pathname}`,
-        userMessage: 'The prayer-time service took too long to respond. Please try again.',
-        cause: err,
-      });
-    }
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiError({
-        category: 'aborted',
-        message: 'Request aborted by caller.',
-        userMessage: 'Request was cancelled.',
-        cause: err,
-      });
-    }
-    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
-    throw new ApiError({
-      category: 'network',
-      message: `Network request failed for ${url.origin}${url.pathname}`,
-      userMessage: offline
-        ? 'You appear to be offline. Connect to the internet and try again.'
-        : 'Could not reach the prayer-time service (it may be temporarily unavailable). Please try again shortly.',
-      cause: err,
-    });
-  }
-
-  clearTimeout(timeoutHandle);
-  parentSignal.removeEventListener('abort', onParentAbort);
-
-  const contentType = response.headers.get('content-type') ?? '';
-  const isJsonContentType = /\bapplication\/(?:json|problem\+json)\b/i.test(contentType);
-
-  let rawText: string;
-  try {
-    rawText = await response.text();
-  } catch (err) {
-    throw new ApiError({
-      category: 'network',
-      message: `Failed to read response body (${response.status}).`,
-      userMessage: 'Connection was interrupted while loading timings.',
-      status: response.status,
-      cause: err,
-    });
   }
 
   if (!response.ok) {
@@ -203,7 +229,7 @@ async function fetchJsonOnce(
       userMessage:
         response.status === 429
           ? 'The service is temporarily rate-limiting requests. Please wait a moment and try again.'
-          : 'Unable to retrieve timings from the prayer-time service right now.',
+          : 'Unable to complete the request right now.',
     });
   }
 
@@ -212,7 +238,7 @@ async function fetchJsonOnce(
       category: 'content_type',
       status: response.status,
       message: `Expected JSON content-type, got "${contentType || 'missing'}"`,
-      userMessage: 'The service returned an unexpected format instead of prayer data.',
+      userMessage: 'The service returned an unexpected format.',
     });
   }
 
@@ -223,7 +249,7 @@ async function fetchJsonOnce(
       category: 'invalid_json',
       status: response.status,
       message: 'Response body contained malformed JSON.',
-      userMessage: 'The prayer-time service returned unreadable data.',
+      userMessage: 'The service returned unreadable data.',
       cause: err,
     });
   }

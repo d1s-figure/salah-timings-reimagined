@@ -360,24 +360,53 @@ describe('API client, error categorization, retries, cache fallback & race safet
 
   it('caches geocoding search results and falls back safely on reverse-geocode failure', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse([
-        {
-          place_id: 123,
-          lat: '51.5074',
-          lon: '-0.1278',
-          display_name: 'London, Greater London, England, United Kingdom',
-          address: { city: 'London', state: 'England', country: 'United Kingdom' },
-        },
-      ]),
+      jsonResponse({
+        results: [
+          {
+            id: 123,
+            name: 'London',
+            latitude: 51.5074,
+            longitude: -0.1278,
+            admin1: 'England',
+            admin2: null,
+            country: 'United Kingdom',
+            feature_code: 'PPLC',
+            timezone: 'Europe/London',
+            population: 8900000,
+          },
+          {
+            id: 124,
+            name: 'London',
+            latitude: 51.51,
+            longitude: -0.13,
+            admin1: 'England',
+            country: 'United Kingdom',
+            feature_code: 'PPL',
+          },
+          {
+            id: 125,
+            name: 'Singapore',
+            latitude: 1.3521,
+            longitude: 103.8198,
+            admin1: null,
+            country: 'Singapore',
+            timezone: 'Asia/Singapore',
+            population: null,
+          },
+        ],
+      }),
     );
 
-    const first = await searchLocations('London');
-    expect(first.places).toHaveLength(1);
+    const first = await searchLocations('Lond');
+    expect(first.places).toHaveLength(2);
     expect(first.places[0]?.name).toBe('London');
+    expect(first.places[0]?.displayName).toBe('London, England, United Kingdom');
+    expect(first.places[0]?.timezone).toBe('Europe/London');
+    expect(first.places[1]?.displayName).toBe('Singapore');
     expect(first.fromCache).toBe(false);
 
-    // Second identical search served from IndexedDB cache without hitting Nominatim
-    const second = await searchLocations('  london  ');
+    // Second identical search served from IndexedDB cache without hitting Open-Meteo again
+    const second = await searchLocations('  lond  ');
     expect(second.fromCache).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 

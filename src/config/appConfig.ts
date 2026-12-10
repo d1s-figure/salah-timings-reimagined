@@ -33,8 +33,8 @@ export const DEFAULT_LOCATION: SavedLocation = {
 const customGeocoderUrl = readEnv('VITE_CUSTOM_GEOCODER_URL');
 
 export const APP_CONFIG = {
-  appName: 'Salah Timings',
-  appShortName: 'Salah Timings',
+  appName: 'Salah Clock',
+  appShortName: 'Salah Clock',
   appDescription:
     'A calm, privacy-conscious prayer companion with verified calculation methods, timezone-accurate countdowns, monthly schedules, and Qibla bearing.',
   authorName: 'Gulshan',
@@ -51,6 +51,9 @@ export const APP_CONFIG = {
       'https://aladhan.api.islamic.network/v1',
       'https://aladhan.api.alislam.ru/v1',
     ] as const,
+    openMeteoGeocodingUrl: normalizeUrl(
+      readEnv('VITE_OPEN_METEO_GEOCODING_URL') ?? 'https://geocoding-api.open-meteo.com/v1',
+    ),
     nominatimBaseUrl: normalizeUrl(
       readEnv('VITE_NOMINATIM_BASE_URL') ?? 'https://nominatim.openstreetmap.org',
     ),
@@ -63,6 +66,7 @@ export const APP_CONFIG = {
   links: {
     aladhan: 'https://aladhan.com/prayer-times-api',
     aladhanMethods: 'https://aladhan.com/calculation-methods',
+    openMeteo: 'https://open-meteo.com/en/docs/geocoding-api',
     osmCopyright: 'https://www.openstreetmap.org/copyright',
     nominatimPolicy: 'https://operations.osmfoundation.org/policies/nominatim/',
   },

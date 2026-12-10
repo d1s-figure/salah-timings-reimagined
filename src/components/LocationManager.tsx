@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
-import { Crosshair, MapPin, Search, Star, Trash2 } from 'lucide-react';
-import { APP_CONFIG } from '../config/appConfig';
+import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { Crosshair, Loader2, MapPin, Search, Star, Trash2 } from 'lucide-react';
 import { ApiError } from '../api/httpClient';
 import type { GeocodingPlace, SavedLocation } from '../domain/types';
 import { reverseGeocodeSafely, searchLocations } from '../geocoding/geocodingService';
@@ -17,6 +16,9 @@ type GeoState =
   | { status: 'requesting' }
   | { status: 'error'; message: string };
 
+const AUTOCOMPLETE_DEBOUNCE_MS = 280;
+const MIN_QUERY_LENGTH = 2;
+
 export function LocationManager({
   onLocationSelected,
   showSavedList = true,
@@ -32,24 +34,15 @@ export function LocationManager({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<GeocodingPlace[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
-  const [attribution, setAttribution] = useState<{ label: string; url?: string } | null>(null);
   const [geoState, setGeoState] = useState<GeoState>({ status: 'idle' });
 
   const searchAbortRef = useRef<AbortController | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
   const geoAbortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    return () => {
-      searchAbortRef.current?.abort();
-      geoAbortRef.current?.abort();
-    };
-  }, []);
-
-  const handleSearchSubmit = async (e: SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setSearchError('Enter a city or town name to search.');
+  const executeSearch = useCallback(async (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    if (trimmed.length < MIN_QUERY_LENGTH) {
       return;
     }
 
@@ -59,18 +52,17 @@ export function LocationManager({
 
     setSearching(true);
     setSearchError(null);
-    setHasSearched(true);
     setSubmittedQuery(trimmed);
 
     try {
       const outcome = await searchLocations(trimmed, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || searchAbortRef.current !== controller) return;
       setResults(outcome.places);
-      setAttribution({
-        label: outcome.provider.attributionLabel,
-        url: outcome.provider.attributionUrl,
-      });
+      setHasSearched(true);
     } catch (err) {
+      if (controller.signal.aborted || searchAbortRef.current !== controller) {
+        return;
+      }
       if (err instanceof ApiError && err.category === 'aborted') {
         return;
       }
@@ -78,6 +70,7 @@ export function LocationManager({
         return;
       }
       setResults([]);
+      setHasSearched(true);
       setSearchError(
         err instanceof ApiError
           ? err.userMessage
@@ -88,6 +81,56 @@ export function LocationManager({
         setSearching(false);
       }
     }
+  }, []);
+
+  useEffect(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const trimmed = query.trim();
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+      return;
+    }
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void executeSearch(trimmed);
+    }, AUTOCOMPLETE_DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [query, executeSearch]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      searchAbortRef.current?.abort();
+      geoAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSearchSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setSearchError('Enter at least 2 characters to search.');
+      return;
+    }
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    void executeSearch(trimmed);
   };
 
   const handleSelectPlace = (place: GeocodingPlace) => {
@@ -99,6 +142,7 @@ export function LocationManager({
       displayName: place.displayName,
       latitude: place.latitude,
       longitude: place.longitude,
+      timezone: place.timezone,
       source: 'search',
     };
     onLocationSelected(location);
@@ -166,6 +210,11 @@ export function LocationManager({
     );
   };
 
+  const trimmedQuery = query.trim();
+  const isCurrentResultSet =
+    hasSearched && !searching && !searchError && submittedQuery.toLowerCase() === trimmedQuery.toLowerCase();
+  const showDropdown = trimmedQuery.length >= MIN_QUERY_LENGTH && isCurrentResultSet;
+
   return (
     <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
       <div>
@@ -190,138 +239,80 @@ export function LocationManager({
         )}
       </div>
 
-      <form onSubmit={(e) => void handleSearchSubmit(e)} className="field-group" noValidate>
+      <form onSubmit={handleSearchSubmit} className="field-group" noValidate>
         <label htmlFor={searchInputId} className="field-label">
           Search for a city or town
         </label>
         <div className="location-search-container">
-          <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+          <div className="search-input-wrap">
             <input
               id={searchInputId}
-              type="search"
-              className="input"
+              type="text"
+              role="searchbox"
+              enterKeyHint="search"
+              className="input search-input-field"
               value={query}
               onChange={(e) => {
-                setQuery(e.target.value);
+                const nextValue = e.target.value;
+                setQuery(nextValue);
                 setSearchError(null);
+                if (nextValue.trim().length < MIN_QUERY_LENGTH) {
+                  searchAbortRef.current?.abort();
+                  searchAbortRef.current = null;
+                  setSearching(false);
+                  setResults([]);
+                  setHasSearched(false);
+                  setSubmittedQuery('');
+                }
               }}
-              placeholder="e.g., Silchar, London, Kuala Lumpur"
+              placeholder="e.g., Silchar, London, Makkah"
               autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
             />
-            <button type="submit" className="btn btn-secondary" disabled={searching}>
-              <Search size={17} aria-hidden="true" />
-              <span>{searching ? 'Searching…' : 'Search'}</span>
-            </button>
+            <span
+              className={`search-input-icon ${searching ? 'search-input-icon-active' : ''}`}
+              aria-hidden="true"
+            >
+              {searching ? (
+                <Loader2 size={18} className="search-icon-spinning" />
+              ) : (
+                <Search size={18} />
+              )}
+            </span>
           </div>
 
-          {(() => {
-            const trimmedQuery = query.trim();
-            const lowerQuery = trimmedQuery.toLowerCase();
-            const matchingSaved =
-              trimmedQuery.length > 0
-                ? settings.savedLocations.filter((loc) =>
-                    loc.displayName.toLowerCase().includes(lowerQuery),
-                  )
-                : [];
-            const isShowingCurrentResults =
-              trimmedQuery.length > 0 &&
-              hasSearched &&
-              trimmedQuery.toLowerCase() === submittedQuery.toLowerCase();
-            const showDropdown =
-              trimmedQuery.length > 0 &&
-              (searching ||
-                isShowingCurrentResults ||
-                matchingSaved.length > 0 ||
-                !isShowingCurrentResults);
+          {searching && (
+            <span className="sr-only" role="status">
+              Searching for {trimmedQuery}
+            </span>
+          )}
 
-            if (!showDropdown) {
-              return null;
-            }
-
-            return (
-              <div
-                className="location-dropdown"
-                role="region"
-                aria-label="Location search suggestions and results"
-              >
-                {searching && (
-                  <div className="location-dropdown-label" role="status">
-                    Searching for “{submittedQuery}”…
-                  </div>
-                )}
-
-                {!searching && !isShowingCurrentResults && (
+          {showDropdown && (
+            <div
+              className="location-dropdown"
+              role="region"
+              aria-label="Fetched location suggestions"
+            >
+              {results.length === 0 ? (
+                <p className="field-hint" role="status" style={{ padding: '6px 8px' }}>
+                  No places found for “{submittedQuery}”.
+                </p>
+              ) : (
+                results.map((place) => (
                   <button
-                    type="submit"
-                    className="location-dropdown-item location-dropdown-submit"
+                    key={place.id}
+                    type="button"
+                    className="location-dropdown-item"
+                    onClick={() => handleSelectPlace(place)}
                   >
-                    <Search size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
-                    <span>Search cities for “{trimmedQuery}”</span>
+                    <span className="prayer-row-name">{place.displayName}</span>
+                    <span className="badge badge-neutral">Select</span>
                   </button>
-                )}
-
-                {!searching &&
-                  !isShowingCurrentResults &&
-                  matchingSaved.map((loc) => (
-                    <button
-                      key={`match-${loc.id}`}
-                      type="button"
-                      className="location-dropdown-item"
-                      onClick={() => onLocationSelected(loc)}
-                    >
-                      <span className="prayer-row-name-wrap">
-                        <span className="prayer-row-name">{loc.displayName}</span>
-                        <span className="prayer-row-note">Saved</span>
-                      </span>
-                      <span className="badge badge-neutral">Select</span>
-                    </button>
-                  ))}
-
-                {isShowingCurrentResults && !searching && !searchError && results.length === 0 && (
-                  <p className="field-hint" role="status" style={{ padding: '4px 8px' }}>
-                    No places found for “{submittedQuery}”.
-                  </p>
-                )}
-
-                {isShowingCurrentResults && results.length > 0 && (
-                  <>
-                    <div className="location-dropdown-label">Fetched locations</div>
-                    {results.map((place) => (
-                      <button
-                        key={place.id}
-                        type="button"
-                        className="location-dropdown-item"
-                        onClick={() => handleSelectPlace(place)}
-                      >
-                        <span className="prayer-row-name-wrap">
-                          <span className="prayer-row-name">{place.displayName}</span>
-                          <span className="prayer-row-note">
-                            {place.latitude.toFixed(4)}°, {place.longitude.toFixed(4)}°
-                          </span>
-                        </span>
-                        <span className="badge badge-neutral">Select</span>
-                      </button>
-                    ))}
-                    {attribution && (
-                      <p className="field-hint" style={{ padding: '4px 8px 0' }}>
-                        {attribution.label}
-                        {attribution.url ? (
-                          <>
-                            {' '}
-                            (
-                            <a href={attribution.url} target="_blank" rel="noopener noreferrer">
-                              OpenStreetMap contributors
-                            </a>
-                            )
-                          </>
-                        ) : null}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })()}
+                ))
+              )}
+            </div>
+          )}
         </div>
       </form>
 
@@ -400,20 +391,14 @@ export function LocationManager({
                         fill={loc.isFavorite ? 'currentColor' : 'none'}
                       />
                     </button>
-                    {!(
-                      isCurrent &&
-                      loc.id === APP_CONFIG.defaultLocation.id &&
-                      settings.savedLocations.length <= 1
-                    ) && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Remove saved location ${loc.name}`}
-                        onClick={() => removeSavedLocation(loc.id)}
-                      >
-                        <Trash2 size={16} aria-hidden="true" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove saved location ${loc.name}`}
+                      onClick={() => removeSavedLocation(loc.id)}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
                   </div>
                 </li>
               );

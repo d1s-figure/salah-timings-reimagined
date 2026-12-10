@@ -274,9 +274,7 @@ export async function loadTodayScheduleBundle(options: {
   }
 
   let kind: ScheduleLoadKind;
-  if (todayOutcome.fromLive && (!tomorrowOutcome.error || tomorrowOutcome.fromLive)) {
-    kind = 'live';
-  } else if (todayOutcome.fromLive) {
+  if (todayOutcome.fromLive) {
     kind = 'live';
   } else if (isOffline) {
     kind = 'offline-cached';
@@ -284,7 +282,7 @@ export async function loadTodayScheduleBundle(options: {
     kind = 'cached';
   }
 
-  const combinedError = todayOutcome.error ?? tomorrowOutcome.error;
+  const surfaceError = !todayOutcome.fromLive ? todayOutcome.error : undefined;
 
   return {
     kind,
@@ -295,7 +293,7 @@ export async function loadTodayScheduleBundle(options: {
     tomorrow: validatedTomorrow,
     olderFallbackDay: null,
     fetchedAtMs: todayOutcome.fetchedAtMs,
-    refreshErrorMessage: combinedError ? toFriendlyErrorMessage(combinedError) : undefined,
+    refreshErrorMessage: surfaceError ? toFriendlyErrorMessage(surfaceError) : undefined,
     isOffline,
   };
 }

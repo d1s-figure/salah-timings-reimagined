@@ -1,7 +1,7 @@
 import type { GeocodingPlace } from '../domain/types';
 
 export interface GeocodingProvider {
-  readonly id: 'nominatim' | 'custom';
+  readonly id: 'openmeteo' | 'nominatim' | 'custom';
   readonly supportsAutocomplete: boolean;
   readonly attributionLabel: string;
   readonly attributionUrl?: string;

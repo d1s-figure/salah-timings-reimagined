@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
 import { validateAndBuildPrayerDay } from '../domain/schedule';
 import {
   loadMonthlyScheduleBundle,
@@ -36,9 +37,17 @@ export function useTodayScheduleQuery(options: {
   queryParams: ScheduleQueryParams;
   offsets: PrayerOffsets;
   locationDateKey: string;
+  enabled?: boolean;
   onResolvedTimezone: (locationId: string, lat: number, lon: number, tz: string) => void;
 }) {
-  const { location, queryParams, offsets, locationDateKey, onResolvedTimezone } = options;
+  const {
+    location,
+    queryParams,
+    offsets,
+    locationDateKey,
+    enabled = true,
+    onResolvedTimezone,
+  } = options;
   const queryClient = useQueryClient();
   const forceNextRef = useRef(false);
 
@@ -62,6 +71,7 @@ export function useTodayScheduleQuery(options: {
 
   const query = useQuery({
     queryKey,
+    enabled,
     queryFn: ({ signal }) => {
       const forceRefresh = forceNextRef.current;
       forceNextRef.current = false;
@@ -123,7 +133,7 @@ export function useTodayScheduleQuery(options: {
         year,
         month,
         queryParams,
-        offsets,
+        offsets: DEFAULT_PRAYER_OFFSETS,
         signal: controller.signal,
       }).catch(() => undefined);
     });
@@ -131,7 +141,7 @@ export function useTodayScheduleQuery(options: {
     return () => {
       controller.abort();
     };
-  }, [query.data, queryParams, offsets, queryClient]);
+  }, [query.data, queryParams]);
 
   // Refetch explicitly when navigator comes back online
   useEffect(() => {
@@ -182,6 +192,17 @@ export function useTodayScheduleQuery(options: {
     }
 
     const tomorrowRes = reapplyOffsetsStrict(raw.tomorrow, offsets);
+    if (raw.tomorrow && tomorrowRes.error) {
+      return {
+        ...raw,
+        kind: 'error',
+        yesterday: null,
+        today: null,
+        tomorrow: null,
+        olderFallbackDay: null,
+        refreshErrorMessage: `${tomorrowRes.error} Adjust or reset your local minute offsets in Settings.`,
+      };
+    }
     const yesterdayRes = reapplyOffsetsStrict(raw.yesterday, offsets);
 
     return {

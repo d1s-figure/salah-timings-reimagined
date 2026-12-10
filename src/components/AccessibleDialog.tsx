@@ -57,6 +57,13 @@ export function AccessibleDialog({
           event.preventDefault();
           return;
         }
+        const activeInside =
+          document.activeElement instanceof Node && panel.contains(document.activeElement);
+        if (!activeInside) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last.focus();
@@ -70,7 +77,9 @@ export function AccessibleDialog({
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previousFocusRef.current?.focus();
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
     };
   }, [open]);
 
