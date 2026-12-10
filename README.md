@@ -63,7 +63,7 @@ Centralized defaults live in [`src/config/appConfig.ts`](src/config/appConfig.ts
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `VITE_BASE_PATH` | `/` | Deployment base path (e.g. `/salah-timings/` for GitHub Pages project sites, `/` for root or custom domains). |
+| `VITE_BASE_PATH` | `/salah-timings/` | Deployment base path (`/salah-timings/` by default for GitHub Pages project site; set `/` for root or custom domains). |
 | `VITE_ALADHAN_BASE_URL` | `https://api.aladhan.com/v1` | Prayer timings API base URL. |
 | `VITE_NOMINATIM_BASE_URL` | `https://nominatim.openstreetmap.org` | Default geocoder base URL. |
 | `VITE_NOMINATIM_EMAIL` | *(unset)* | Optional contact email passed on Nominatim queries per OSMF policy. |
@@ -78,7 +78,7 @@ Do **not** commit secret API keys in frontend `.env` files.
 The repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which:
 1. Installs cleanly with `npm ci`.
 2. Runs `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`.
-3. Sets `VITE_BASE_PATH` dynamically to `/<repo-name>/` (or `vars.VITE_BASE_PATH` if defined—set `VITE_BASE_PATH=/` for a custom domain or user/org root page).
+3. Uses `vars.VITE_BASE_PATH` if configured (set `VITE_BASE_PATH=/` for a custom domain or root page), defaulting to `/salah-timings/` when deployed to a `salah-timings` repository or `/<repo-name>/` for other repository slugs.
 4. Emits a matching `dist/404.html` SPA fallback during build so deep links and refreshes resolve properly on GitHub Pages.
 5. Uploads `dist/` and deploys via `actions/deploy-pages` on pushes to `main`.
 

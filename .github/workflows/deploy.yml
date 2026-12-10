@@ -43,9 +43,9 @@ jobs:
 
       - name: Build production bundle
         env:
-          # For GitHub Pages project sites without a custom domain, builds under /<repo-name>/.
-          # Override VITE_BASE_PATH="/" via repository variables if using a custom domain or user/org pages root.
-          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || format('/{0}/', github.event.repository.name) }}
+          # Configured for project site /salah-timings/ by default; adapts automatically if deployed
+          # under another GitHub repository slug unless overridden via vars.VITE_BASE_PATH (e.g. "/").
+          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || (github.event.repository.name == 'salah-timings' && '/salah-timings/' || format('/{0}/', github.event.repository.name)) }}
         run: npm run build
 
       - name: Upload Pages artifact

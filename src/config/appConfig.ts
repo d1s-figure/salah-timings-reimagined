@@ -39,7 +39,7 @@ export const APP_CONFIG = {
     'A calm, privacy-conscious prayer companion with verified calculation methods, timezone-accurate countdowns, monthly schedules, and Qibla bearing.',
   authorName: 'Gulshan',
   footerAttribution: 'Made with ❤️ by Gulshan',
-  basePath: normalizeBasePath(readEnv('BASE_URL') ?? readEnv('VITE_BASE_PATH')),
+  basePath: normalizeBasePath(import.meta.env.BASE_URL),
   defaultLocation: DEFAULT_LOCATION,
   kaaba: {
     latitude: 21.4225,

@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: 'http://127.0.0.1:4173/salah-timings/',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     serviceWorkers: 'allow',
@@ -21,7 +21,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
+    url: 'http://127.0.0.1:4173/salah-timings/',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },

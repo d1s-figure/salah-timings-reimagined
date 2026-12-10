@@ -48,7 +48,11 @@ function githubPagesSpaFallbackPlugin(basePath: string): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const basePath = normalizeBasePath(env.VITE_BASE_PATH);
+  const rawBasePath =
+    env.VITE_BASE_PATH && env.VITE_BASE_PATH.trim().length > 0
+      ? env.VITE_BASE_PATH
+      : '/salah-timings/';
+  const basePath = normalizeBasePath(rawBasePath);
 
   return {
     base: basePath,
@@ -69,8 +73,8 @@ export default defineConfig(({ mode }) => {
           display: 'standalone',
           orientation: 'portrait-primary',
           categories: ['lifestyle', 'utilities'],
-          start_url: '.',
-          scope: '.',
+          start_url: basePath,
+          scope: basePath,
           icons: [
             {
               src: 'pwa-192x192.png',

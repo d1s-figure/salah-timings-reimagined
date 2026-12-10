@@ -250,7 +250,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       });
     });
 
-    await page.goto('/');
+    await page.goto('./');
     await expect(page.getByRole('heading', { name: /Welcome to Salah Timings/i })).toBeVisible();
 
     const geoCallsBefore = await page.evaluate(() => (window as unknown as { __geoCalls: number }).__geoCalls);
@@ -301,8 +301,9 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    // Calendar navigation
+    // Calendar navigation under /salah-timings/ base path
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+    await expect(page).toHaveURL(/\/salah-timings\/calendar$/);
     await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
     await page.getByRole('button', { name: 'Next month' }).click();
     await expect(page.getByText(/January 2027/i).first()).toBeVisible();
@@ -322,7 +323,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await page.clock.install({ time: new Date('2026-12-10T10:00:00+05:30') });
     await setupControlledNetworkMocks(page);
 
-    await page.goto('/');
+    await page.goto('./');
     await page.getByRole('button', { name: /Skip & use default/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
@@ -420,7 +421,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     let simulatedOffline = false;
     await setupControlledNetworkMocks(page, { isOffline: () => simulatedOffline });
 
-    await page.goto('/');
+    await page.goto('./');
     await page.getByRole('button', { name: /Skip & use default/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
@@ -458,7 +459,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     const errors = attachErrorCollectors(page);
     await setupControlledNetworkMocks(page);
 
-    await page.goto('/');
+    await page.goto('./');
     await page.getByRole('button', { name: /Skip & use default/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
