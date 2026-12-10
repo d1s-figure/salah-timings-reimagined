@@ -35,12 +35,60 @@ function buildAladhanSearchParams(params: ScheduleQueryParams): URLSearchParams 
   return searchParams;
 }
 
-function buildAladhanUrl(pathSegments: string[], params: ScheduleQueryParams): URL {
-  const base = APP_CONFIG.api.aladhanBaseUrl;
+function buildAladhanUrl(base: string, pathSegments: string[], params: ScheduleQueryParams): URL {
   const cleanSegments = pathSegments.map((seg) => encodeURIComponent(seg)).join('/');
   const url = new URL(`${base}/${cleanSegments}`);
   url.search = buildAladhanSearchParams(params).toString();
   return url;
+}
+
+function getCandidateBaseUrls(): string[] {
+  const primary = APP_CONFIG.api.aladhanBaseUrl;
+  if (primary !== 'https://api.aladhan.com/v1') {
+    return [primary];
+  }
+  return [primary, ...APP_CONFIG.api.aladhanMirrorUrls];
+}
+
+function shouldTryMirror(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  if (error.category === 'network' || error.category === 'timeout') {
+    return true;
+  }
+  return error.category === 'http' && typeof error.status === 'number' && error.status >= 500;
+}
+
+async function fetchAladhanWithMirrors(
+  pathSegments: string[],
+  params: ScheduleQueryParams,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const bases = getCandidateBaseUrls();
+  let lastError: unknown;
+
+  for (let i = 0; i < bases.length; i += 1) {
+    const base = bases[i];
+    if (!base) continue;
+    const url = buildAladhanUrl(base, pathSegments, params);
+    const maxRetries = i === 0 ? Math.min(1, APP_CONFIG.api.maxRetries) : 0;
+    try {
+      return await httpGetJson({
+        url,
+        timeoutMs: APP_CONFIG.api.timeoutMs,
+        maxRetries,
+        signal,
+      });
+    } catch (err) {
+      lastError = err;
+      if (signal?.aborted || !shouldTryMirror(err)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastError;
 }
 
 function assertProviderOkEnvelope(raw: unknown): void {
@@ -65,14 +113,7 @@ export async function fetchDailyPrayerSchedule(
   signal?: AbortSignal,
 ): Promise<RawPrayerDay> {
   const dateParam = toAladhanDateParam(dateKey);
-  const url = buildAladhanUrl(['timings', dateParam], params);
-
-  const rawJson = await httpGetJson({
-    url,
-    timeoutMs: APP_CONFIG.api.timeoutMs,
-    maxRetries: APP_CONFIG.api.maxRetries,
-    signal,
-  });
+  const rawJson = await fetchAladhanWithMirrors(['timings', dateParam], params, signal);
 
   assertProviderOkEnvelope(rawJson);
 
@@ -104,14 +145,7 @@ export async function fetchMonthlyPrayerSchedule(
   params: ScheduleQueryParams,
   signal?: AbortSignal,
 ): Promise<RawPrayerDay[]> {
-  const url = buildAladhanUrl(['calendar', String(year), String(month)], params);
-
-  const rawJson = await httpGetJson({
-    url,
-    timeoutMs: APP_CONFIG.api.timeoutMs,
-    maxRetries: APP_CONFIG.api.maxRetries,
-    signal,
-  });
+  const rawJson = await fetchAladhanWithMirrors(['calendar', String(year), String(month)], params, signal);
 
   assertProviderOkEnvelope(rawJson);
 

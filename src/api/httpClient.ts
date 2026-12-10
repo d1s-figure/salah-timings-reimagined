@@ -153,10 +153,13 @@ async function fetchJsonOnce(
         cause: err,
       });
     }
+    const offline = typeof navigator !== 'undefined' && !navigator.onLine;
     throw new ApiError({
       category: 'network',
       message: `Network request failed for ${url.origin}${url.pathname}`,
-      userMessage: 'Could not reach the service. Check your internet connection and try again.',
+      userMessage: offline
+        ? 'You appear to be offline. Connect to the internet and try again.'
+        : 'Could not reach the prayer-time service (it may be temporarily unavailable). Please try again shortly.',
       cause: err,
     });
   }

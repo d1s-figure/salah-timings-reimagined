@@ -341,6 +341,23 @@ describe('API client, error categorization, retries, cache fallback & race safet
     expect(newerResult.meta.methodId).toBe(3);
   });
 
+  it('fails over to official AlAdhan mirror when primary returns 503', async () => {
+    const calledOrigins: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = new URL(toUrlString(input));
+      calledOrigins.push(url.origin);
+      if (url.origin === 'https://api.aladhan.com') {
+        return Promise.resolve(jsonResponse({ message: 'unavailable' }, 503));
+      }
+      return Promise.resolve(jsonResponse(makeAladhanPayload('2026-12-10'), 200));
+    });
+
+    const result = await fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams);
+    expect(result.dateKey).toBe('2026-12-10');
+    expect(calledOrigins).toContain('https://api.aladhan.com');
+    expect(calledOrigins).toContain('https://aladhan.api.islamic.network');
+  });
+
   it('caches geocoding search results and falls back safely on reverse-geocode failure', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonResponse([

@@ -75,6 +75,21 @@ function toFriendlyErrorMessage(err: unknown): string {
   return 'Unable to load prayer timings right now.';
 }
 
+async function findDayInCachedMonth(
+  dateKey: string,
+  params: ScheduleQueryParams,
+): Promise<{ day: RawPrayerDay; fetchedAtMs: number } | null> {
+  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(dateKey);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const monthlyKey = buildMonthlyCacheKey(year, month, params);
+  const cachedMonth = await getCachedMonthlySchedule(monthlyKey);
+  if (!cachedMonth) return null;
+  const found = cachedMonth.data.find((d) => d.dateKey === dateKey);
+  return found ? { day: found, fetchedAtMs: cachedMonth.fetchedAtMs } : null;
+}
+
 async function resolveSingleDay(
   dateKey: string,
   params: ScheduleQueryParams,
@@ -88,18 +103,22 @@ async function resolveSingleDay(
 }> {
   const cacheKey = buildDailyCacheKey(dateKey, params);
   const cached = await getCachedDailySchedule(cacheKey);
+  const cachedFromMonth = cached ? null : await findDayInCachedMonth(dateKey, params);
+  const bestCached = cached
+    ? { data: cached.data, fetchedAtMs: cached.fetchedAtMs }
+    : cachedFromMonth
+      ? { data: cachedFromMonth.day, fetchedAtMs: cachedFromMonth.fetchedAtMs }
+      : null;
 
   // If offline and cached exists, serve cached immediately without futile network hang
-  if (getNavigatorOffline() && cached && !forceRefresh) {
+  if (getNavigatorOffline() && bestCached && !forceRefresh) {
     return {
-      day: cached.data,
+      day: bestCached.data,
       fromLive: false,
-      fetchedAtMs: cached.fetchedAtMs,
+      fetchedAtMs: bestCached.fetchedAtMs,
     };
   }
 
-  // If not forcing refresh and cached was fetched very recently (< 20 minutes), still revalidate?
-  // Note: TanStack Query controls staleness; when queryFn runs, we attempt live fetch and fall back to cache on error.
   try {
     const live = await fetchDailyPrayerSchedule(dateKey, params, signal);
     const now = Date.now();
@@ -113,11 +132,11 @@ async function resolveSingleDay(
     if (err instanceof ApiError && err.category === 'aborted') {
       throw err;
     }
-    if (cached) {
+    if (bestCached) {
       return {
-        day: cached.data,
+        day: bestCached.data,
         fromLive: false,
-        fetchedAtMs: cached.fetchedAtMs,
+        fetchedAtMs: bestCached.fetchedAtMs,
         error: err,
       };
     }

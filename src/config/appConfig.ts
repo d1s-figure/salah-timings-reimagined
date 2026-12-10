@@ -47,6 +47,10 @@ export const APP_CONFIG = {
   },
   api: {
     aladhanBaseUrl: normalizeUrl(readEnv('VITE_ALADHAN_BASE_URL') ?? 'https://api.aladhan.com/v1'),
+    aladhanMirrorUrls: [
+      'https://aladhan.api.islamic.network/v1',
+      'https://aladhan.api.alislam.ru/v1',
+    ] as const,
     nominatimBaseUrl: normalizeUrl(
       readEnv('VITE_NOMINATIM_BASE_URL') ?? 'https://nominatim.openstreetmap.org',
     ),
