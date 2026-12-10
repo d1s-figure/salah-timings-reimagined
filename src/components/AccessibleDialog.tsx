@@ -22,6 +22,11 @@ export function AccessibleDialog({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -40,7 +45,7 @@ export function AccessibleDialog({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -67,7 +72,7 @@ export function AccessibleDialog({
       document.removeEventListener('keydown', handleKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -79,7 +84,7 @@ export function AccessibleDialog({
       role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
-          onClose();
+          onCloseRef.current();
         }
       }}
     >
@@ -99,7 +104,7 @@ export function AccessibleDialog({
             type="button"
             className="icon-btn"
             aria-label={closeLabel}
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
           >
             <X size={18} aria-hidden="true" />
           </button>

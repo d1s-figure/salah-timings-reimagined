@@ -43,6 +43,10 @@ export function buildGeocodeSearchKey(provider: string, query: string): string {
   return `geo:search:${provider}:${normalized}`;
 }
 
-export function buildGeocodeReverseKey(latitude: number, longitude: number): string {
-  return `geo:rev:${formatCoord(latitude)},${formatCoord(longitude)}`;
+export function buildGeocodeReverseKey(
+  provider: string,
+  latitude: number,
+  longitude: number,
+): string {
+  return `geo:rev:${provider}:${formatCoord(latitude)},${formatCoord(longitude)}`;
 }

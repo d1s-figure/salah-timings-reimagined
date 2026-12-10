@@ -172,9 +172,13 @@ export function TodayView({
       {isOlderFallbackOnly && (
         <div role="status" className="status-banner status-banner-warn">
           <div>
-            <strong>Offline — older saved date ({displayDay.readableDate}).</strong> Today’s
-            schedule is not cached yet for {settings.location.displayName}. Do not rely on this as
-            today’s exact timetable.
+            <strong>
+              {!isOnline || bundle.isOffline
+                ? `Offline — older saved date (${displayDay.readableDate}).`
+                : `Saved older date (${displayDay.readableDate}) — live update unavailable.`}
+            </strong>{' '}
+            Today’s schedule is not cached yet for {settings.location.displayName}. Do not rely on
+            this as today’s exact timetable.
           </div>
           <button
             type="button"
@@ -498,7 +502,9 @@ export function TodayView({
                   <p className="field-hint" style={{ marginTop: 'var(--space-4)' }}>
                     {night.scope === 'ongoing-overnight'
                       ? 'Ongoing overnight interval from yesterday’s Maghrib to today’s Fajr.'
-                      : 'Upcoming night interval from today’s Maghrib to tomorrow’s Fajr.'}{' '}
+                      : activeDay && nowMs >= activeDay.instantsMs.Maghrib
+                        ? 'Current night interval from today’s Maghrib to tomorrow’s Fajr.'
+                        : 'Upcoming night interval from today’s Maghrib to tomorrow’s Fajr.'}{' '}
                     Total night duration:{' '}
                     <strong>{formatDurationHuman(night.totalDurationMs)}</strong>. Computed from
                     exact underlying timestamps without premature rounding.
@@ -646,7 +652,13 @@ function getFreshnessBadge(
   isOnline: boolean,
 ): { label: string; className: string } {
   if (bundle.kind === 'older-fallback') {
-    return { label: 'Offline — older saved date', className: 'badge-warn' };
+    return {
+      label:
+        !isOnline || bundle.isOffline
+          ? 'Offline — older saved date'
+          : 'Cached — older saved date',
+      className: 'badge-warn',
+    };
   }
   if (bundle.kind === 'offline-cached' || (!isOnline && bundle.kind === 'cached')) {
     return {

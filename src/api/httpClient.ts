@@ -294,22 +294,26 @@ export async function httpGetJson(options: HttpGetOptions): Promise<unknown> {
   let entry = inFlightRequests.get(key);
   if (!entry) {
     const sharedController = new AbortController();
-    const sharedPromise = fetchJsonWithRetry(
+    const rawPromise = fetchJsonWithRetry(
       url,
       timeoutMs,
       maxRetries,
       sharedController.signal,
       headers,
-    ).finally(() => {
-      inFlightRequests.delete(key);
-    });
+    );
 
-    entry = {
-      promise: sharedPromise,
+    const createdEntry: InFlightEntry = {
+      promise: rawPromise,
       controller: sharedController,
       subscribers: 0,
     };
-    inFlightRequests.set(key, entry);
+    createdEntry.promise = rawPromise.finally(() => {
+      if (inFlightRequests.get(key) === createdEntry) {
+        inFlightRequests.delete(key);
+      }
+    });
+    entry = createdEntry;
+    inFlightRequests.set(key, createdEntry);
   }
 
   entry.subscribers += 1;

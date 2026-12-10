@@ -1,0 +1,520 @@
+import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+function buildAladhanDay(
+  dateKey: string,
+  opts: {
+    timezone?: string;
+    offset?: string;
+    methodId?: number;
+    methodName?: string;
+    school?: string;
+    fajr?: string;
+    dhuhr?: string;
+    asr?: string;
+    maghrib?: string;
+    isha?: string;
+  } = {},
+) {
+  const tz = opts.timezone ?? 'Asia/Kolkata';
+  const off = opts.offset ?? '+05:30';
+  const [y, m, d] = dateKey.split('-');
+  return {
+    timings: {
+      Fajr: `${dateKey}T${opts.fajr ?? '04:22:00'}${off}`,
+      Sunrise: `${dateKey}T05:52:00${off}`,
+      Dhuhr: `${dateKey}T${opts.dhuhr ?? '11:11:00'}${off}`,
+      Asr: `${dateKey}T${opts.asr ?? '14:11:00'}${off}`,
+      Sunset: `${dateKey}T${opts.maghrib ?? '16:30:00'}${off}`,
+      Maghrib: `${dateKey}T${opts.maghrib ?? '16:30:00'}${off}`,
+      Isha: `${dateKey}T${opts.isha ?? '17:52:00'}${off}`,
+      Imsak: `${dateKey}T04:12:00${off}`,
+      Midnight: `${dateKey}T23:11:00${off}`,
+    },
+    date: {
+      readable: `${d} Dec ${y}`,
+      timestamp: '1796866200',
+      gregorian: {
+        date: `${d}-${m}-${y}`,
+        format: 'DD-MM-YYYY',
+        day: d,
+        weekday: { en: 'Thursday' },
+        month: { number: Number(m), en: 'December' },
+        year: y,
+      },
+      hijri: {
+        date: '01-07-1448',
+        format: 'DD-MM-YYYY',
+        day: '1',
+        weekday: { en: 'Al Khamees', ar: 'الخميس' },
+        month: { number: 7, en: 'Rajab', ar: 'رَجَب' },
+        year: '1448',
+        designation: { abbreviated: 'AH' },
+        holidays: [],
+        method: 'HJCoSA',
+      },
+    },
+    meta: {
+      latitude: 24.8167,
+      longitude: 92.8,
+      timezone: tz,
+      method: {
+        id: opts.methodId ?? 17,
+        name: opts.methodName ?? 'Jabatan Kemajuan Islam Malaysia (JAKIM)',
+      },
+      latitudeAdjustmentMethod: 'ANGLE_BASED',
+      midnightMode: 'STANDARD',
+      school: opts.school ?? 'STANDARD',
+    },
+  };
+}
+
+function buildAladhanMonth(year: number, month: number, opts: Parameters<typeof buildAladhanDay>[1] = {}) {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const data = [];
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    data.push(buildAladhanDay(key, opts));
+  }
+  return { code: 200, status: 'OK', data };
+}
+
+async function setupControlledNetworkMocks(
+  page: Page,
+  options: { failOnMethod?: number; trackNominatim?: string[]; isOffline?: () => boolean } = {},
+) {
+  await page.route('https://api.aladhan.com/**', async (route) => {
+    if (options.isOffline?.()) {
+      await route.abort('internetdisconnected');
+      return;
+    }
+    const url = new URL(route.request().url());
+    const methodParam = url.searchParams.get('method');
+    const schoolParam = url.searchParams.get('school');
+    const lat = Number(url.searchParams.get('latitude') ?? '24.8167');
+
+    if (options.failOnMethod !== undefined && Number(methodParam) === options.failOnMethod) {
+      await route.abort('failed');
+      return;
+    }
+
+    const isLondon = Math.abs(lat - 51.5074) < 0.2;
+    const isTokyo = Math.abs(lat - 35.6762) < 0.2;
+
+    const tz = isLondon ? 'Europe/London' : isTokyo ? 'Asia/Tokyo' : 'Asia/Kolkata';
+    const off = isLondon ? '+00:00' : isTokyo ? '+09:00' : '+05:30';
+    const methodId = methodParam ? Number(methodParam) : isLondon ? 3 : 17;
+    const methodName =
+      methodId === 1
+        ? 'University of Islamic Sciences, Karachi'
+        : methodId === 2
+          ? 'Islamic Society of North America (ISNA)'
+          : methodId === 3
+            ? 'Muslim World League'
+            : 'Jabatan Kemajuan Islam Malaysia (JAKIM)';
+    const school = schoolParam === '1' ? 'HANAFI' : 'STANDARD';
+    const asr = school === 'HANAFI' ? '15:02:00' : '14:11:00';
+
+    const calendarMatch = /\/calendar\/(\d{4})\/(\d{1,2})/.exec(url.pathname);
+    if (calendarMatch) {
+      const year = Number(calendarMatch[1]);
+      const month = Number(calendarMatch[2]);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(buildAladhanMonth(year, month, { timezone: tz, offset: off, methodId, methodName, school, asr })),
+      });
+      return;
+    }
+
+    const dayMatch = /\/timings\/(\d{2})-(\d{2})-(\d{4})/.exec(url.pathname);
+    const dateKey = dayMatch ? `${dayMatch[3]}-${dayMatch[2]}-${dayMatch[1]}` : '2026-12-10';
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 200,
+        status: 'OK',
+        data: buildAladhanDay(dateKey, { timezone: tz, offset: off, methodId, methodName, school, asr }),
+      }),
+    });
+  });
+
+  await page.route('https://nominatim.openstreetmap.org/**', async (route) => {
+    if (options.isOffline?.()) {
+      await route.abort('internetdisconnected');
+      return;
+    }
+    const url = new URL(route.request().url());
+    options.trackNominatim?.push(url.toString());
+
+    if (url.pathname.includes('/reverse')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          place_id: 777,
+          lat: '35.6762',
+          lon: '139.6503',
+          display_name: 'Tokyo, Japan',
+          address: { city: 'Tokyo', country: 'Japan' },
+        }),
+      });
+      return;
+    }
+
+    const q = (url.searchParams.get('q') ?? '').toLowerCase();
+    const results = q.includes('london')
+      ? [
+          {
+            place_id: 101,
+            lat: '51.5074',
+            lon: '-0.1278',
+            display_name: 'London, Greater London, England, United Kingdom',
+            address: { city: 'London', state: 'England', country: 'United Kingdom' },
+          },
+        ]
+      : [];
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(results),
+    });
+  });
+}
+
+function attachErrorCollectors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const txt = msg.text();
+      // Ignore intentional offline / aborted route test noise if any
+      if (!txt.includes('net::ERR_FAILED') && !txt.includes('Failed to load resource')) {
+        errors.push(`console.error: ${txt}`);
+      }
+    }
+  });
+  return errors;
+}
+
+test.describe('Salah Timings E2E & Accessibility Suite', () => {
+  test('onboarding skip, city search, GPS granted & denied, next-prayer display, calendar & Qibla', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    const nominatimCalls: string[] = [];
+
+    // Fix deterministic time at 2026-12-10T12:30:00+05:30 (Dhuhr active, next Asr at 14:11)
+    await page.clock.install({ time: new Date('2026-12-10T12:30:00+05:30') });
+    await setupControlledNetworkMocks(page, { trackNominatim: nominatimCalls });
+
+    // Track whether geolocation is requested before user clicks
+    await page.addInitScript(() => {
+      (window as unknown as { __geoCalls: number }).__geoCalls = 0;
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: {
+          getCurrentPosition: (
+            success: PositionCallback,
+            error?: PositionErrorCallback,
+          ) => {
+            (window as unknown as { __geoCalls: number }).__geoCalls += 1;
+            const mode = localStorage.getItem('__test_geo_mode') ?? 'grant';
+            if (mode === 'deny' && error) {
+              error({
+                code: 1,
+                message: 'Permission denied',
+                PERMISSION_DENIED: 1,
+                POSITION_UNAVAILABLE: 2,
+                TIMEOUT: 3,
+              });
+              return;
+            }
+            success({
+              coords: {
+                latitude: 35.6762,
+                longitude: 139.6503,
+                accuracy: 25,
+                altitude: null,
+                altitudeAccuracy: null,
+                heading: null,
+                speed: null,
+                toJSON() { return {}; },
+              },
+              timestamp: Date.now(),
+              toJSON() { return {}; },
+            });
+          },
+        },
+      });
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: /Welcome to Salah Timings/i })).toBeVisible();
+
+    const geoCallsBefore = await page.evaluate(() => (window as unknown as { __geoCalls: number }).__geoCalls);
+    expect(geoCallsBefore).toBe(0);
+
+    // Skip onboarding -> Default Barak Valley
+    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeVisible();
+    await expect(page.getByText(/Default location/i).first()).toBeVisible();
+    await expect(page.getByTestId('countdown-digits')).toHaveText('01:41:00');
+    await expect(page.getByTestId('prayer-row-dhuhr')).toContainText('Active window');
+    await expect(page.getByTestId('prayer-row-asr')).toContainText('Next prayer');
+
+    // Expand Night & Tahajjud
+    await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
+    await expect(page.getByText(/Final Third \(Tahajjud\)/i)).toBeVisible();
+
+    // City search via Location dialog (keyboard + explicit submit)
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const dialog = page.getByRole('dialog', { name: /Choose Location/i });
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByLabel(/Search for a city or town/i).fill('London');
+    // Still zero Nominatim requests before submit
+    expect(nominatimCalls.length).toBe(0);
+
+    await dialog.getByRole('button', { name: /^Search$/i }).click();
+    await expect(dialog.getByText(/London, England, United Kingdom/i)).toBeVisible();
+    expect(nominatimCalls.length).toBe(1);
+
+    await dialog.getByRole('button', { name: /London, England, United Kingdom/i }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: /London, England, United Kingdom/i })).toBeVisible();
+
+    // GPS Denied then GPS Granted
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    await page.evaluate(() => localStorage.setItem('__test_geo_mode', 'deny'));
+    await page.getByRole('dialog').getByRole('button', { name: /Use my location/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/permission was denied/i);
+
+    await page.evaluate(() => localStorage.setItem('__test_geo_mode', 'grant'));
+    await page.getByRole('dialog').getByRole('button', { name: /Use my location/i }).click();
+    await expect(page.getByRole('heading', { name: /Tokyo, Japan/i })).toBeVisible();
+
+    // Keyboard Escape closes dialog cleanly
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // Calendar navigation
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+    await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await expect(page.getByText(/January 2027/i).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(page.getByText(/December 2026/i).first()).toBeVisible();
+
+    // Qibla numeric fallback (Tokyo ~293.0 deg)
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Qibla' }).click();
+    await expect(page.getByRole('heading', { name: /Qibla Direction/i })).toBeVisible();
+    await expect(page.getByText(/293\.0° WNW/i)).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('settings persistence across reload, themes, and automated axe WCAG checks', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await page.clock.install({ time: new Date('2026-12-10T10:00:00+05:30') });
+    await setupControlledNetworkMocks(page);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+
+    // Switch to Settings, change method -> Karachi (1), Asr -> Hanafi, Time -> 24h, Theme -> Light
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Settings' }).click();
+    await page.getByLabel('Calculation Method', { exact: true }).selectOption('1');
+    await page.getByRole('button', { name: 'Hanafi' }).click();
+    await page.getByRole('button', { name: '24-hour' }).click();
+    await page.getByRole('button', { name: 'Light' }).click();
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(
+      page.getByText(
+        /Confirmed active in current schedule: University of Islamic Sciences, Karachi \(ID #1\), Hanafi/i,
+      ),
+    ).toBeVisible();
+
+    // Reload on /settings -> confirms SPA route reload AND persisted preferences!
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByLabel('Calculation Method', { exact: true })).toHaveValue('1');
+    await expect(page.getByRole('button', { name: '24-hour' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page
+      .getByRole('navigation', { name: /Primary navigation/i })
+      .getByRole('button', { name: 'Today' })
+      .click();
+    await expect(page.getByTestId('prayer-row-asr')).toContainText('15:02');
+
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/today-light.png` });
+    }
+
+    // Run axe WCAG 2.2 AA check across ALL fully loaded views in Light theme
+    const tabHeadings: Record<'Today' | 'Calendar' | 'Qibla' | 'Settings' | 'Privacy', RegExp> = {
+      Today: /Today's Prayer Times/i,
+      Calendar: /Monthly Calendar/i,
+      Qibla: /Qibla Direction/i,
+      Settings: /Settings & Methodology/i,
+      Privacy: /Privacy, Methodology & About/i,
+    };
+
+    for (const tab of ['Today', 'Calendar', 'Qibla', 'Settings', 'Privacy'] as const) {
+      await page
+        .getByRole('navigation', { name: /Primary navigation/i })
+        .getByRole('button', { name: tab })
+        .click();
+      await expect(page.getByRole('heading', { name: tabHeadings[tab] })).toBeVisible();
+      if (tab === 'Calendar') {
+        await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+      }
+      if (process.env.QA_SCREENSHOT_DIR && (tab === 'Calendar' || tab === 'Qibla')) {
+        await page.screenshot({
+          path: `${process.env.QA_SCREENSHOT_DIR}/${tab.toLowerCase()}.png`,
+        });
+      }
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      const seriousOrCritical = results.violations.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      );
+      expect(seriousOrCritical, `Axe violations on ${tab} (Light)`).toEqual([]);
+    }
+
+    // Switch to Dark theme and verify Today axe check too
+    await page
+      .getByRole('navigation', { name: /Primary navigation/i })
+      .getByRole('button', { name: 'Settings' })
+      .click();
+    await expect(page.getByRole('heading', { name: /Settings & Methodology/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Dark' }).click();
+    await page
+      .getByRole('navigation', { name: /Primary navigation/i })
+      .getByRole('button', { name: 'Today' })
+      .click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/today-dark.png` });
+    }
+    const darkResults = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(
+      darkResults.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+    ).toEqual([]);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('offline warm reload with SW precache, uncached offline state, and reconnect recovery', async ({ page, context }) => {
+    const errors = attachErrorCollectors(page);
+    let simulatedOffline = false;
+    await setupControlledNetworkMocks(page, { isOffline: () => simulatedOffline });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+
+    // Wait for SW registration & activation on production preview
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+
+    // Go offline and perform full browser reload
+    simulatedOffline = true;
+    await context.setOffline(true);
+    await page.reload();
+
+    await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeVisible();
+    await expect(page.getByText(/Offline — saved timings/i).first()).toBeVisible();
+
+    // Switch to an uncached method (Method 2 ISNA) while offline -> honest unavailable state
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Settings' }).click();
+    await page.getByLabel('Calculation Method', { exact: true }).selectOption('2');
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Today' }).click();
+    await expect(page.getByRole('heading', { name: /Offline — no saved timings/i })).toBeVisible();
+
+    // Reconnect -> automatic online recovery restores Live timings cleanly
+    simulatedOffline = false;
+    await context.setOffline(false);
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page.getByText('Live', { exact: true }).first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('responsive layouts (320px, 360px, 390px, 768px, 1024px, 1440px) have zero horizontal overflow and >=44px targets', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await setupControlledNetworkMocks(page);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+
+    // Verify dialog keeps input focus across real >1.1s live clock ticks
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const searchInput = page.getByRole('dialog').getByLabel(/Search for a city or town/i);
+    await searchInput.click();
+    await page.waitForTimeout(1200);
+    await expect(searchInput).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    for (const viewport of [
+      { width: 320, height: 640 },
+      { width: 360, height: 740 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1024, height: 768 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      if (process.env.QA_SCREENSHOT_DIR && viewport.width === 360) {
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-360-dark.png` });
+      }
+      const metrics = await page.evaluate(() => {
+        const overflow = document.documentElement.scrollWidth > window.innerWidth;
+        const buttons = Array.from(document.querySelectorAll('button:not([hidden])'))
+          .filter((el) => {
+            const style = window.getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+          })
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              text: el.textContent.trim() || el.getAttribute('aria-label') || 'btn',
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            };
+          });
+        const tooSmall = buttons.filter((b) => b.width < 44 || b.height < 44);
+        return { overflow, tooSmall };
+      });
+      expect(metrics.overflow, `Horizontal overflow at ${viewport.width}px`).toBe(false);
+      expect(metrics.tooSmall, `Undersized buttons at ${viewport.width}px`).toEqual([]);
+    }
+
+    // 200% zoom simulation (equivalent 640px CSS width at 1280px screen / 200% font-size scaling)
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const zoomedOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(zoomedOverflow, 'Horizontal overflow at 200% zoom').toBe(false);
+
+    expect(errors).toEqual([]);
+  });
+});

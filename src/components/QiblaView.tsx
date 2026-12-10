@@ -40,9 +40,10 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
       return;
     }
 
-    let gotReading = false;
+    let gotValidReading = false;
+    let receivedAbsoluteEvent = false;
     const noDataTimer = window.setTimeout(() => {
-      if (!gotReading) {
+      if (!gotValidReading) {
         setSensorState({
           status: 'unsupported',
           message:
@@ -51,11 +52,11 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
       }
     }, 3000);
 
-    const handleOrientation = (rawEvent: Event) => {
+    const handleOrientation = (rawEvent: Event, fromAbsoluteListener: boolean) => {
       const ev = rawEvent as ExtendedOrientationEvent;
-      gotReading = true;
 
       if (typeof ev.webkitCompassHeading === 'number' && Number.isFinite(ev.webkitCompassHeading)) {
+        gotValidReading = true;
         const accurate =
           typeof ev.webkitCompassAccuracy !== 'number' || ev.webkitCompassAccuracy >= 0;
         const normalized = ((ev.webkitCompassHeading % 360) + 360) % 360;
@@ -71,8 +72,16 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
       }
 
       if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
+        const isAbsolute = fromAbsoluteListener || ev.absolute;
+        if (isAbsolute) {
+          receivedAbsoluteEvent = true;
+        } else if (receivedAbsoluteEvent) {
+          // Do not allow non-absolute relative events to overwrite verified absolute readings
+          return;
+        }
+
+        gotValidReading = true;
         const headingFromAlpha = ((360 - ev.alpha) % 360 + 360) % 360;
-        const isAbsolute = ev.absolute;
         setSensorState({
           status: 'active',
           headingDeg: Math.round(headingFromAlpha * 10) / 10,
@@ -81,24 +90,23 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
             ? 'Absolute device orientation active; verify against visual landmarks when possible.'
             : 'Relative device heading only (not guaranteed True North). Do not treat as an absolute compass without calibration.',
         });
-        return;
       }
-
-      setSensorState({
-        status: 'active',
-        headingDeg: null,
-        isTrueNorthCertain: false,
-        note: 'Orientation event received without usable compass heading data.',
-      });
     };
 
-    window.addEventListener('deviceorientationabsolute', handleOrientation);
-    window.addEventListener('deviceorientation', handleOrientation);
+    const onAbsolute = (e: Event) => {
+      handleOrientation(e, true);
+    };
+    const onRelative = (e: Event) => {
+      handleOrientation(e, false);
+    };
+
+    window.addEventListener('deviceorientationabsolute', onAbsolute);
+    window.addEventListener('deviceorientation', onRelative);
 
     return () => {
       window.clearTimeout(noDataTimer);
-      window.removeEventListener('deviceorientationabsolute', handleOrientation);
-      window.removeEventListener('deviceorientation', handleOrientation);
+      window.removeEventListener('deviceorientationabsolute', onAbsolute);
+      window.removeEventListener('deviceorientation', onRelative);
     };
   }, [sensorState.status]);
 

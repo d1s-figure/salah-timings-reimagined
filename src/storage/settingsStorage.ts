@@ -109,7 +109,7 @@ export function migrateAndValidateSettings(raw: unknown): {
 } {
   const defaults = createDefaultSettings();
   if (!raw || typeof raw !== 'object') {
-    return { settings: defaults, recoveredFromCorruption: raw !== null && raw !== undefined };
+    return { settings: defaults, recoveredFromCorruption: raw !== undefined };
   }
 
   const parsedStrict = UserSettingsV1Schema.safeParse(raw);

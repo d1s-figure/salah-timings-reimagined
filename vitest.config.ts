@@ -1,8 +1,14 @@
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      'virtual:pwa-register': path.resolve(import.meta.dirname, 'src/test/pwaRegisterStub.ts'),
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

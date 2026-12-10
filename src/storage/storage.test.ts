@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildDailyCacheKey, buildMonthlyCacheKey } from './cacheKeys';
+import {
+  buildDailyCacheKey,
+  buildGeocodeReverseKey,
+  buildMonthlyCacheKey,
+} from './cacheKeys';
 import {
   SETTINGS_STORAGE_KEY,
   createDefaultSettings,
@@ -85,6 +89,10 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
     const m1 = buildMonthlyCacheKey(2026, 12, baseParams);
     const m2 = buildMonthlyCacheKey(2026, 12, { ...baseParams, hijriOffsetDays: 1 });
     expect(m1).not.toBe(m2);
+
+    expect(buildGeocodeReverseKey('nominatim', 24.8167, 92.8)).not.toBe(
+      buildGeocodeReverseKey('custom', 24.8167, 92.8),
+    );
   });
 
   it('validates, persists, migrates, and recovers from corrupt settings JSON', () => {
@@ -100,6 +108,12 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
     const recoveredJson = loadSettings();
     expect(recoveredJson.recoveredFromCorruption).toBe(true);
     expect(recoveredJson.settings.version).toBe(1);
+
+    // Literal "null" string in localStorage
+    localStorage.setItem(SETTINGS_STORAGE_KEY, 'null');
+    const recoveredNull = loadSettings();
+    expect(recoveredNull.recoveredFromCorruption).toBe(true);
+    expect(recoveredNull.settings.version).toBe(1);
 
     // Partial / legacy object with one corrupt field and valid fields
     const migrated = migrateAndValidateSettings({

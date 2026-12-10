@@ -330,7 +330,7 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                             padding: '4px 0',
                             fontWeight: isToday || isSelected ? 700 : 500,
                             textAlign: 'left',
-                            minHeight: '36px',
+                            minHeight: '44px',
                           }}
                         >
                           {day.gregorian.day} {day.gregorian.weekdayEn.slice(0, 3)}

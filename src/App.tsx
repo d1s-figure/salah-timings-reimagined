@@ -81,6 +81,10 @@ export function App() {
   );
   const [locationDialogOpen, setLocationDialogOpen] = useState(false);
 
+  const closeLocationDialog = useCallback(() => {
+    setLocationDialogOpen(false);
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       setActiveTab(parseTabFromPathname(window.location.pathname, APP_CONFIG.basePath));
@@ -369,7 +373,7 @@ export function App() {
       <AccessibleDialog
         open={locationDialogOpen}
         title="Choose Location"
-        onClose={() => setLocationDialogOpen(false)}
+        onClose={closeLocationDialog}
       >
         <LocationManager onLocationSelected={handleLocationPicked} />
       </AccessibleDialog>

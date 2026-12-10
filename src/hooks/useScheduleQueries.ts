@@ -1,14 +1,32 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { validateAndBuildPrayerDay } from '../domain/schedule';
 import {
   loadMonthlyScheduleBundle,
   loadTodayScheduleBundle,
+  type DailyBundleResult,
+  type MonthlyBundleResult,
 } from '../services/scheduleService';
 import type {
   PrayerOffsets,
   SavedLocation,
   ScheduleQueryParams,
+  ValidatedPrayerDay,
 } from '../domain/types';
+
+function reapplyOffsetsStrict(
+  day: ValidatedPrayerDay | null,
+  offsets: PrayerOffsets,
+): { day: ValidatedPrayerDay | null; error?: string } {
+  if (!day) {
+    return { day: null };
+  }
+  const built = validateAndBuildPrayerDay(day, offsets);
+  if (!built.ok) {
+    return { day: null, error: built.error };
+  }
+  return { day: built.day };
+}
 
 export function useTodayScheduleQuery(options: {
   location: SavedLocation;
@@ -19,6 +37,7 @@ export function useTodayScheduleQuery(options: {
 }) {
   const { location, queryParams, offsets, locationDateKey, onResolvedTimezone } = options;
   const queryClient = useQueryClient();
+  const forceNextRef = useRef(false);
 
   const queryKey = useMemo(
     () =>
@@ -40,14 +59,18 @@ export function useTodayScheduleQuery(options: {
 
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) =>
-      loadTodayScheduleBundle({
+    queryFn: ({ signal }) => {
+      const forceRefresh = forceNextRef.current;
+      forceNextRef.current = false;
+      return loadTodayScheduleBundle({
         location,
         queryParams,
         offsets,
         nowMs: Date.now(),
+        forceRefresh,
         signal,
-      }),
+      });
+    },
     staleTime: 10 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
     refetchOnWindowFocus: true,
@@ -55,9 +78,14 @@ export function useTodayScheduleQuery(options: {
     retry: false,
   });
 
-  // Persist resolved IANA timezone back onto location safely (guarded by id + coords match)
+  // Persist resolved IANA timezone ONLY when backed by real schedule metadata (never synthetic 'UTC' errors)
   useEffect(() => {
-    const tz = query.data?.timezone;
+    const data = query.data;
+    if (!data || data.kind === 'error') {
+      return;
+    }
+    const resolvedDay = data.today ?? data.olderFallbackDay;
+    const tz = resolvedDay?.meta.timezone;
     if (tz && tz !== location.timezone) {
       onResolvedTimezone(
         location.id,
@@ -67,7 +95,7 @@ export function useTodayScheduleQuery(options: {
       );
     }
   }, [
-    query.data?.timezone,
+    query.data,
     location.id,
     location.timezone,
     queryParams.latitude,
@@ -86,18 +114,56 @@ export function useTodayScheduleQuery(options: {
     };
   }, [queryClient]);
 
-  const forceRefresh = async () => {
-    const fresh = await loadTodayScheduleBundle({
-      location,
-      queryParams,
-      offsets,
-      nowMs: Date.now(),
-      forceRefresh: true,
-    });
-    queryClient.setQueryData(queryKey, fresh);
-  };
+  const forceRefresh = useCallback(async () => {
+    forceNextRef.current = true;
+    await query.refetch();
+  }, [query]);
 
-  return { ...query, forceRefresh };
+  // Re-apply local minute offsets reactively without triggering unnecessary API refetches,
+  // preserving identical chronological validation behavior to full reload.
+  const adjustedData = useMemo<DailyBundleResult | undefined>(() => {
+    const raw = query.data;
+    if (!raw) return undefined;
+
+    const todayRes = reapplyOffsetsStrict(raw.today, offsets);
+    if (raw.today && todayRes.error) {
+      return {
+        ...raw,
+        kind: 'error',
+        yesterday: null,
+        today: null,
+        tomorrow: null,
+        olderFallbackDay: null,
+        refreshErrorMessage: `${todayRes.error} Adjust or reset your local minute offsets in Settings.`,
+      };
+    }
+
+    const olderRes = reapplyOffsetsStrict(raw.olderFallbackDay, offsets);
+    if (raw.olderFallbackDay && olderRes.error) {
+      return {
+        ...raw,
+        kind: 'error',
+        yesterday: null,
+        today: null,
+        tomorrow: null,
+        olderFallbackDay: null,
+        refreshErrorMessage: `${olderRes.error} Adjust or reset your local minute offsets in Settings.`,
+      };
+    }
+
+    const tomorrowRes = reapplyOffsetsStrict(raw.tomorrow, offsets);
+    const yesterdayRes = reapplyOffsetsStrict(raw.yesterday, offsets);
+
+    return {
+      ...raw,
+      yesterday: yesterdayRes.day,
+      today: todayRes.day,
+      tomorrow: tomorrowRes.day,
+      olderFallbackDay: olderRes.day,
+    };
+  }, [query.data, offsets]);
+
+  return { ...query, data: adjustedData, forceRefresh };
 }
 
 export function useMonthlyScheduleQuery(options: {
@@ -126,7 +192,7 @@ export function useMonthlyScheduleQuery(options: {
     [year, month, queryParams],
   );
 
-  return useQuery({
+  const query = useQuery({
     queryKey,
     queryFn: ({ signal }) =>
       loadMonthlyScheduleBundle({
@@ -141,4 +207,37 @@ export function useMonthlyScheduleQuery(options: {
     refetchOnReconnect: true,
     retry: false,
   });
+
+  const adjustedData = useMemo<MonthlyBundleResult | undefined>(() => {
+    const raw = query.data;
+    if (!raw) return undefined;
+
+    const validDays: ValidatedPrayerDay[] = [];
+    let firstError: string | undefined;
+
+    for (const day of raw.days) {
+      const built = validateAndBuildPrayerDay(day, offsets);
+      if (built.ok) {
+        validDays.push(built.day);
+      } else if (!firstError) {
+        firstError = built.error;
+      }
+    }
+
+    if (raw.days.length > 0 && validDays.length === 0) {
+      return {
+        ...raw,
+        kind: 'error',
+        days: [],
+        refreshErrorMessage: `${firstError ?? 'Invalid schedule offsets.'} Adjust or reset your local minute offsets in Settings.`,
+      };
+    }
+
+    return {
+      ...raw,
+      days: validDays,
+    };
+  }, [query.data, offsets]);
+
+  return { ...query, data: adjustedData };
 }

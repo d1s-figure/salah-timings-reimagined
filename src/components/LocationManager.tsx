@@ -28,6 +28,7 @@ export function LocationManager({
   const searchHintId = useId();
 
   const [query, setQuery] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<GeocodingPlace[]>([]);
@@ -60,6 +61,7 @@ export function LocationManager({
     setSearching(true);
     setSearchError(null);
     setHasSearched(true);
+    setSubmittedQuery(trimmed);
 
     try {
       const outcome = await searchLocations(trimmed, controller.signal);
@@ -229,7 +231,7 @@ export function LocationManager({
 
       {hasSearched && !searching && !searchError && results.length === 0 && (
         <p className="field-hint" role="status">
-          No matching places were found for “{query.trim()}”. Try adding a region or country name.
+          No matching places were found for “{submittedQuery}”. Try adding a region or country name.
         </p>
       )}
 

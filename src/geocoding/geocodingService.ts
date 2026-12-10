@@ -54,7 +54,7 @@ export async function reverseGeocodeSafely(
   reverseFailed: boolean;
 }> {
   const provider = getActiveGeocodingProvider();
-  const cacheKey = buildGeocodeReverseKey(latitude, longitude);
+  const cacheKey = buildGeocodeReverseKey(provider.id, latitude, longitude);
 
   try {
     const cached = await getCachedGeocode(cacheKey);

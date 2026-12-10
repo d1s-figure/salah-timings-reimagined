@@ -19,12 +19,62 @@ import {
   PRAYER_NAMES,
   type CalculationMethodSetting,
   type HighLatitudeSetting,
+  type PrayerName,
   type ShafaqOption,
 } from '../domain/types';
 import { hasAnyPrayerOffset } from '../domain/schedule';
 import type { PwaStatus } from '../pwa/usePwaStatus';
 import type { DailyBundleResult } from '../services/scheduleService';
 import { useSettings } from '../state/useSettings';
+
+function OffsetNumberInput({
+  id,
+  prayer,
+  committedValue,
+  onCommit,
+}: {
+  id: string;
+  prayer: PrayerName;
+  committedValue: number;
+  onCommit: (prayer: PrayerName, minutes: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <input
+      id={id}
+      type="number"
+      min={-60}
+      max={60}
+      step={1}
+      className="input"
+      value={draft ?? String(committedValue)}
+      onFocus={() => setDraft(String(committedValue))}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw === '' || raw === '-') {
+          return;
+        }
+        const parsed = Number(raw);
+        if (Number.isInteger(parsed) && parsed >= -60 && parsed <= 60) {
+          onCommit(prayer, parsed);
+        }
+      }}
+      onBlur={() => {
+        const current = draft ?? String(committedValue);
+        const parsed = Number(current);
+        if (current.trim() === '' || current === '-' || !Number.isFinite(parsed)) {
+          onCommit(prayer, 0);
+        } else {
+          const clamped = Math.max(-60, Math.min(60, Math.trunc(parsed)));
+          onCommit(prayer, clamped);
+        }
+        setDraft(null);
+      }}
+    />
+  );
+}
 
 interface SettingsViewProps {
   bundle: DailyBundleResult | undefined;
@@ -353,6 +403,12 @@ export function SettingsView({
             )}
           </div>
 
+          {bundle?.kind === 'error' && hasAnyPrayerOffset(settings.prayerOffsets) && bundle.refreshErrorMessage && (
+            <p role="alert" className="status-banner status-banner-error" style={{ margin: 0 }}>
+              {bundle.refreshErrorMessage}
+            </p>
+          )}
+
           <div
             style={{
               display: 'grid',
@@ -367,20 +423,11 @@ export function SettingsView({
                   <label htmlFor={offsetId} className="field-label">
                     {prayer} (min)
                   </label>
-                  <input
+                  <OffsetNumberInput
                     id={offsetId}
-                    type="number"
-                    min={-60}
-                    max={60}
-                    step={1}
-                    className="input"
-                    value={settings.prayerOffsets[prayer]}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (Number.isFinite(val)) {
-                        setPrayerOffset(prayer, val);
-                      }
-                    }}
+                    prayer={prayer}
+                    committedValue={settings.prayerOffsets[prayer]}
+                    onCommit={setPrayerOffset}
                   />
                 </div>
               );
