@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { APP_CONFIG } from '../config/appConfig';
 import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
 import type {
   AsrSchool,
@@ -178,8 +179,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     (locationId: string) => {
       updateAndPersist((prev) => {
         const filtered = prev.savedLocations.filter((loc) => loc.id !== locationId);
+        const deletingCurrent = prev.location.id === locationId;
+        const nextLocation = deletingCurrent
+          ? (filtered[0] ?? APP_CONFIG.defaultLocation)
+          : prev.location;
         return {
           ...prev,
+          location: nextLocation,
           savedLocations: filtered,
         };
       });

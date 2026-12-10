@@ -7,7 +7,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { buildMonthlyCsv, buildMonthlyIcs } from '../domain/export';
-import { getAsrSchoolLabel } from '../domain/methods';
 import { PRAYER_NAMES, type ValidatedPrayerDay } from '../domain/types';
 import { useMonthlyScheduleQuery } from '../hooks/useScheduleQueries';
 import { useSettings } from '../state/useSettings';
@@ -93,21 +92,14 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
     <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
       <section className="card" aria-labelledby="calendar-heading">
         <div className="calendar-header-bar">
-          <div>
-            <h1
-              id="calendar-heading"
-              style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.6rem' }}
-            >
-              Monthly Calendar
-            </h1>
-            <p className="field-hint" style={{ marginTop: '2px' }}>
-              {settings.location.displayName} · {monthLabel}
-              {days[0] ? ` · ${days[0].meta.methodName} (${getAsrSchoolLabel(days[0].meta.school)})` : ''}
-            </p>
-          </div>
+          <h1
+            id="calendar-heading"
+            style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.6rem' }}
+          >
+            Monthly Calendar
+          </h1>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
-            {bundleKind === 'live' && <span className="badge badge-live">Live</span>}
+          <div className="calendar-month-nav">
             {bundleKind === 'cached' && <span className="badge badge-warn">Cached</span>}
             {bundleKind === 'offline-cached' && (
               <span className="badge badge-warn">Offline — saved timings</span>
@@ -122,10 +114,11 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
             </button>
             <span
               style={{
+                flex: 1,
                 minWidth: '132px',
                 textAlign: 'center',
                 fontWeight: 600,
-                fontSize: '0.95rem',
+                fontSize: '0.98rem',
               }}
             >
               {monthLabel}
@@ -145,7 +138,7 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                 onClick={() => setYearMonth(currentMonthYm)}
               >
                 <CalendarIcon size={15} aria-hidden="true" />
-                <span>Current month</span>
+                <span>Today</span>
               </button>
             )}
           </div>
@@ -153,21 +146,22 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
 
         {/* Export actions */}
         {days.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              marginBottom: 'var(--space-4)',
-            }}
-          >
-            <button type="button" className="btn btn-secondary" onClick={handleExportCsv}>
+          <div className="calendar-export-row">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%' }}
+              onClick={handleExportCsv}
+            >
               <Download size={15} aria-hidden="true" />
               <span>Export CSV</span>
             </button>
-            <button type="button" className="btn btn-secondary" onClick={handleExportIcs}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ width: '100%' }}
+              onClick={handleExportIcs}
+            >
               <Download size={15} aria-hidden="true" />
               <span>Export ICS</span>
             </button>
@@ -389,9 +383,9 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                        gap: '6px',
-                        fontSize: '0.8rem',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: '6px 10px',
+                        fontSize: '0.82rem',
                       }}
                     >
                       {PRAYER_NAMES.map((prayer) => (

@@ -537,22 +537,9 @@ export function SettingsView({
       {/* Local Data & Privacy */}
       <section className="card" aria-labelledby="settings-data-heading">
         <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-            }}
-          >
-            <h2 id="settings-data-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
-              Data &amp; Privacy
-            </h2>
-            <button type="button" className="btn btn-ghost" onClick={onOpenPrivacy}>
-              Privacy &amp; About
-            </button>
-          </div>
+          <h2 id="settings-data-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+            Data &amp; Privacy
+          </h2>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
             {!confirmClearCache ? (
@@ -616,6 +603,12 @@ export function SettingsView({
                 </button>
               </div>
             )}
+          </div>
+
+          <div style={{ paddingTop: 'var(--space-1)' }}>
+            <button type="button" className="btn btn-ghost" onClick={onOpenPrivacy}>
+              Privacy &amp; About
+            </button>
           </div>
         </div>
       </section>

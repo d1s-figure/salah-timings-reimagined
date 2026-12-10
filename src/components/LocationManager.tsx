@@ -194,20 +194,134 @@ export function LocationManager({
         <label htmlFor={searchInputId} className="field-label">
           Search for a city or town
         </label>
-        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-          <input
-            id={searchInputId}
-            type="search"
-            className="input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="e.g., Silchar, London, Kuala Lumpur"
-            autoComplete="off"
-          />
-          <button type="submit" className="btn btn-secondary" disabled={searching}>
-            <Search size={17} aria-hidden="true" />
-            <span>{searching ? 'Searching…' : 'Search'}</span>
-          </button>
+        <div className="location-search-container">
+          <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+            <input
+              id={searchInputId}
+              type="search"
+              className="input"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSearchError(null);
+              }}
+              placeholder="e.g., Silchar, London, Kuala Lumpur"
+              autoComplete="off"
+            />
+            <button type="submit" className="btn btn-secondary" disabled={searching}>
+              <Search size={17} aria-hidden="true" />
+              <span>{searching ? 'Searching…' : 'Search'}</span>
+            </button>
+          </div>
+
+          {(() => {
+            const trimmedQuery = query.trim();
+            const lowerQuery = trimmedQuery.toLowerCase();
+            const matchingSaved =
+              trimmedQuery.length > 0
+                ? settings.savedLocations.filter((loc) =>
+                    loc.displayName.toLowerCase().includes(lowerQuery),
+                  )
+                : [];
+            const isShowingCurrentResults =
+              trimmedQuery.length > 0 &&
+              hasSearched &&
+              trimmedQuery.toLowerCase() === submittedQuery.toLowerCase();
+            const showDropdown =
+              trimmedQuery.length > 0 &&
+              (searching ||
+                isShowingCurrentResults ||
+                matchingSaved.length > 0 ||
+                !isShowingCurrentResults);
+
+            if (!showDropdown) {
+              return null;
+            }
+
+            return (
+              <div
+                className="location-dropdown"
+                role="region"
+                aria-label="Location search suggestions and results"
+              >
+                {searching && (
+                  <div className="location-dropdown-label" role="status">
+                    Searching for “{submittedQuery}”…
+                  </div>
+                )}
+
+                {!searching && !isShowingCurrentResults && (
+                  <button
+                    type="submit"
+                    className="location-dropdown-item location-dropdown-submit"
+                  >
+                    <Search size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    <span>Search cities for “{trimmedQuery}”</span>
+                  </button>
+                )}
+
+                {!searching &&
+                  !isShowingCurrentResults &&
+                  matchingSaved.map((loc) => (
+                    <button
+                      key={`match-${loc.id}`}
+                      type="button"
+                      className="location-dropdown-item"
+                      onClick={() => onLocationSelected(loc)}
+                    >
+                      <span className="prayer-row-name-wrap">
+                        <span className="prayer-row-name">{loc.displayName}</span>
+                        <span className="prayer-row-note">Saved</span>
+                      </span>
+                      <span className="badge badge-neutral">Select</span>
+                    </button>
+                  ))}
+
+                {isShowingCurrentResults && !searching && !searchError && results.length === 0 && (
+                  <p className="field-hint" role="status" style={{ padding: '4px 8px' }}>
+                    No places found for “{submittedQuery}”.
+                  </p>
+                )}
+
+                {isShowingCurrentResults && results.length > 0 && (
+                  <>
+                    <div className="location-dropdown-label">Fetched locations</div>
+                    {results.map((place) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        className="location-dropdown-item"
+                        onClick={() => handleSelectPlace(place)}
+                      >
+                        <span className="prayer-row-name-wrap">
+                          <span className="prayer-row-name">{place.displayName}</span>
+                          <span className="prayer-row-note">
+                            {place.latitude.toFixed(4)}°, {place.longitude.toFixed(4)}°
+                          </span>
+                        </span>
+                        <span className="badge badge-neutral">Select</span>
+                      </button>
+                    ))}
+                    {attribution && (
+                      <p className="field-hint" style={{ padding: '4px 8px 0' }}>
+                        {attribution.label}
+                        {attribution.url ? (
+                          <>
+                            {' '}
+                            (
+                            <a href={attribution.url} target="_blank" rel="noopener noreferrer">
+                              OpenStreetMap contributors
+                            </a>
+                            )
+                          </>
+                        ) : null}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </form>
 
@@ -215,63 +329,6 @@ export function LocationManager({
         <p role="alert" className="status-banner status-banner-error" style={{ margin: 0 }}>
           {searchError}
         </p>
-      )}
-
-      {hasSearched && !searching && !searchError && results.length === 0 && (
-        <p className="field-hint" role="status">
-          No places found for “{submittedQuery}”.
-        </p>
-      )}
-
-      {results.length > 0 && (
-        <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
-          <p className="field-label" style={{ margin: 0 }}>
-            Results
-          </p>
-          <ul
-            style={{
-              listStyle: 'none',
-              margin: 0,
-              padding: 0,
-              display: 'grid',
-              gap: 'var(--space-2)',
-            }}
-          >
-            {results.map((place) => (
-              <li key={place.id}>
-                <button
-                  type="button"
-                  className="prayer-row"
-                  style={{ width: '100%', textAlign: 'left' }}
-                  onClick={() => handleSelectPlace(place)}
-                >
-                  <span className="prayer-row-name-wrap">
-                    <span className="prayer-row-name">{place.displayName}</span>
-                    <span className="prayer-row-note">
-                      {place.latitude.toFixed(4)}°, {place.longitude.toFixed(4)}°
-                    </span>
-                  </span>
-                  <span className="badge badge-neutral">Select</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {attribution && (
-            <p className="field-hint">
-              {attribution.label}
-              {attribution.url ? (
-                <>
-                  {' '}
-                  (
-                  <a href={attribution.url} target="_blank" rel="noopener noreferrer">
-                    OpenStreetMap contributors
-                  </a>
-                  )
-                </>
-              ) : null}
-            </p>
-          )}
-        </div>
       )}
 
       {showSavedList && settings.savedLocations.length > 0 && !compact && (
@@ -343,7 +400,11 @@ export function LocationManager({
                         fill={loc.isFavorite ? 'currentColor' : 'none'}
                       />
                     </button>
-                    {!isCurrent && loc.id !== APP_CONFIG.defaultLocation.id && (
+                    {!(
+                      isCurrent &&
+                      loc.id === APP_CONFIG.defaultLocation.id &&
+                      settings.savedLocations.length <= 1
+                    ) && (
                       <button
                         type="button"
                         className="icon-btn"

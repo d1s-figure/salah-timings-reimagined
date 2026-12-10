@@ -266,7 +266,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
 
     // Expand Night & Tahajjud
     await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
-    await expect(page.getByText(/Final Third · Most Beneficial/i)).toBeVisible();
+    await expect(page.getByText(/Final Third \(Most Beneficial\)/i)).toBeVisible();
 
     // City search via Location dialog (keyboard + explicit submit)
     await page.getByRole('button', { name: /Change location, current:/i }).click();
@@ -274,16 +274,28 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await expect(dialog).toBeVisible();
 
     await dialog.getByLabel(/Search for a city or town/i).fill('London');
-    // Still zero Nominatim requests before submit
+    // Typing opens dropdown suggestion prompt without calling Nominatim
+    await expect(dialog.getByRole('button', { name: /Search cities for “London”/i })).toBeVisible();
     expect(nominatimCalls.length).toBe(0);
 
     await dialog.getByRole('button', { name: /^Search$/i }).click();
+    await expect(dialog.getByText(/Fetched locations/i)).toBeVisible();
     await expect(dialog.getByText(/London, England, United Kingdom/i)).toBeVisible();
     expect(nominatimCalls.length).toBe(1);
 
     await dialog.getByRole('button', { name: /London, England, United Kingdom/i }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('button', { name: /Change location, current: London/i })).toBeVisible();
+
+    // Verify saved locations (including Default fallback) can be deleted
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const savedDialog = page.getByRole('dialog', { name: /Choose Location/i });
+    const removeDefaultBtn = savedDialog.getByRole('button', { name: /Remove saved location Barak Valley/i });
+    await expect(removeDefaultBtn).toBeVisible();
+    await removeDefaultBtn.click();
+    await expect(savedDialog.getByText(/Barak Valley, Assam, India/i)).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(savedDialog).toBeHidden();
 
     // GPS Denied then GPS Granted
     await page.getByRole('button', { name: /Change location, current:/i }).click();
@@ -444,11 +456,12 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Today' }).click();
     await expect(page.getByRole('heading', { name: /Offline — no saved timings/i })).toBeVisible();
 
-    // Reconnect -> automatic online recovery restores Live timings cleanly
+    // Reconnect -> automatic online recovery restores Today timings cleanly without offline banner
     simulatedOffline = false;
     await context.setOffline(false);
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
-    await expect(page.getByText('Live', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/Offline — saved timings/i)).toBeHidden();
+    await expect(page.getByTestId('countdown-digits')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -481,13 +494,20 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       if (process.env.QA_SCREENSHOT_DIR && viewport.width === 390) {
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-today.png`, fullPage: true });
         await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
-        await expect(page.getByText(/Final Third · Most Beneficial/i)).toBeVisible();
+        await expect(page.getByText(/Final Third \(Most Beneficial\)/i)).toBeVisible();
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-night.png`, fullPage: true });
         await page.getByRole('button', { name: /Change location, current:/i }).click();
         await expect(page.getByRole('dialog', { name: /Choose Location/i })).toBeVisible();
+        await page.getByRole('dialog').getByLabel(/Search for a city or town/i).fill('London');
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-location-typing.png` });
+        await page.getByRole('dialog').getByRole('button', { name: /^Search$/i }).click();
+        await expect(page.getByRole('dialog').getByText(/London, England, United Kingdom/i)).toBeVisible();
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-location.png` });
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toBeHidden();
+        await page.getByRole('navigation', { name: /Mobile navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+        await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-calendar.png`, fullPage: true });
         await page.getByRole('navigation', { name: /Mobile navigation/i }).getByRole('button', { name: 'Qibla' }).click();
         await expect(page.getByRole('heading', { name: /Qibla Direction/i })).toBeVisible();
         await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-qibla.png`, fullPage: true });

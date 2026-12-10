@@ -172,9 +172,22 @@ export class NominatimGeocodingProvider implements GeocodingProvider {
     }
 
     const mapped: GeocodingPlace[] = [];
-    for (const item of parsed.data) {
+    const sorted = [...parsed.data].sort((a, b) => {
+      const rankCategory = (item: z.infer<typeof NominatimItemSchema>) =>
+        item.category === 'boundary' || item.category === 'place' ? 0 : 1;
+      return rankCategory(a) - rankCategory(b);
+    });
+    for (const item of sorted) {
       const place = mapNominatimItem(item);
-      if (place) {
+      if (
+        place &&
+        !mapped.some(
+          (existing) =>
+            existing.displayName.toLowerCase() === place.displayName.toLowerCase() &&
+            Math.abs(existing.latitude - place.latitude) < 0.05 &&
+            Math.abs(existing.longitude - place.longitude) < 0.05,
+        )
+      ) {
         mapped.push(place);
       }
     }

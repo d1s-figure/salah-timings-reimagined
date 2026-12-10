@@ -158,10 +158,10 @@ export function App() {
               <img
                 src={`${APP_CONFIG.basePath}icon.svg`}
                 alt=""
-                width={34}
-                height={34}
+                width={38}
+                height={38}
                 aria-hidden="true"
-                style={{ borderRadius: '8px' }}
+                style={{ borderRadius: '9px' }}
               />
               <span className="brand-title">{APP_CONFIG.appName}</span>
             </button>

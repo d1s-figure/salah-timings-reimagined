@@ -22,7 +22,6 @@ import {
   formatReadableDateInZone,
   formatTimeInZone,
   formatTimeWithSecondsInZone,
-  formatTimezoneOffsetLabel,
 } from '../time/prayerTime';
 
 interface TodayViewProps {
@@ -115,7 +114,6 @@ export function TodayView({
 
   const isOlderFallbackOnly = bundle.kind === 'older-fallback' && !activeDay;
   const tz = displayDay.meta.timezone;
-  const tzOffsetLabel = formatTimezoneOffsetLabel(nowMs, tz);
   const locationNowDate = formatReadableDateInZone(nowMs, tz);
   const locationClock = formatTimeWithSecondsInZone(nowMs, tz, settings.timeFormat);
   const hijriLine = `${displayDay.hijri.day} ${displayDay.hijri.monthEn} ${displayDay.hijri.year} ${displayDay.hijri.designationAbbreviated}`;
@@ -146,7 +144,7 @@ export function TodayView({
     settings.hijriOffsetDays !== 0
       ? ` (${settings.hijriOffsetDays > 0 ? `+${settings.hijriOffsetDays}` : settings.hijriOffsetDays}d)`
       : '';
-  const heroMetaLine = [regionWithDefault, `${hijriLine}${hijriOffsetText}`, tzOffsetLabel]
+  const heroMetaLine = [regionWithDefault, `${hijriLine}${hijriOffsetText}`]
     .filter(Boolean)
     .join(' · ');
 
@@ -248,9 +246,11 @@ export function TodayView({
                 ? `${displayDay.gregorian.weekdayEn}, ${displayDay.readableDate}`
                 : `${locationNowDate} · ${locationClock}`}
             </p>
-            <span className={`badge ${freshnessBadge.className}`}>
-              {freshnessBadge.label}
-            </span>
+            {freshnessBadge && (
+              <span className={`badge ${freshnessBadge.className}`}>
+                {freshnessBadge.label}
+              </span>
+            )}
           </div>
 
           <p className="hero-hijri-line" style={{ margin: 0 }}>
@@ -295,13 +295,18 @@ export function TodayView({
                   <strong>
                     {formatTimeInZone(status.nextPrayerInstantMs, tz, settings.timeFormat)}
                   </strong>
-                  {' · '}
-                  {status.activePrayer
-                    ? status.isPreFajrOvernight
-                      ? `Current: ${status.activePrayer}`
-                      : `Current: ${status.activePrayer}`
-                    : 'Between Sunrise & Dhuhr'}
                 </p>
+                <div
+                  className={
+                    status.activePrayer
+                      ? 'hero-active-pill'
+                      : 'hero-active-pill hero-active-pill-neutral'
+                  }
+                >
+                  {status.activePrayer
+                    ? `Current: ${status.activePrayer}`
+                    : 'Between Sunrise & Dhuhr'}
+                </div>
               </div>
             ) : null}
           </div>
@@ -400,11 +405,34 @@ export function TodayView({
               <Moon size={19} aria-hidden="true" />
               <span>
                 <strong style={{ display: 'block', fontSize: '1rem' }}>Night &amp; Tahajjud</strong>
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                  {night.valid && night.lastThirdStartMs && night.nightEndMs
-                    ? `Final third: ${formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} – ${formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}`
-                    : 'Night divisions'}
-                </span>
+                {night.valid &&
+                night.midpointMs !== undefined &&
+                night.lastThirdStartMs !== undefined &&
+                night.nightEndMs !== undefined ? (
+                  <span
+                    style={{
+                      display: 'grid',
+                      gap: '2px',
+                      marginTop: '2px',
+                      fontSize: '0.84rem',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <span>
+                      Islamic midnight:{' '}
+                      {formatTimeInZone(night.midpointMs, tz, settings.timeFormat)}
+                    </span>
+                    <span>
+                      Final third:{' '}
+                      {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} –{' '}
+                      {formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}
+                    </span>
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    Night divisions
+                  </span>
+                )}
               </span>
             </span>
             {nightExpanded ? (
@@ -453,7 +481,7 @@ export function TodayView({
                   </div>
 
                   <div className="night-segment night-segment-highlight">
-                    <div className="night-label">Final Third · Most Beneficial</div>
+                    <div className="night-label">Final Third (Most Beneficial)</div>
                     <div className="night-value">
                       {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} –{' '}
                       {formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}
@@ -482,7 +510,7 @@ function getFreshnessBadge(
   bundle: DailyBundleResult,
   hasLocalOffsets: boolean,
   isOnline: boolean,
-): { label: string; className: string } {
+): { label: string; className: string } | null {
   if (bundle.kind === 'older-fallback') {
     return {
       label: !isOnline || bundle.isOffline ? 'Offline — older date' : 'Older cached date',
@@ -502,7 +530,7 @@ function getFreshnessBadge(
     };
   }
   if (hasLocalOffsets) {
-    return { label: 'Live · Adjusted', className: 'badge-live' };
+    return { label: 'Adjusted', className: 'badge-neutral' };
   }
-  return { label: 'Live', className: 'badge-live' };
+  return null;
 }
