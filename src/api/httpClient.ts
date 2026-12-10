@@ -1,0 +1,367 @@
+export type ApiErrorCategory =
+  | 'network'
+  | 'timeout'
+  | 'aborted'
+  | 'http'
+  | 'content_type'
+  | 'invalid_json'
+  | 'schema'
+  | 'provider';
+
+export class ApiError extends Error {
+  readonly category: ApiErrorCategory;
+  readonly status?: number;
+  readonly userMessage: string;
+
+  constructor(params: {
+    category: ApiErrorCategory;
+    message: string;
+    userMessage: string;
+    status?: number;
+    cause?: unknown;
+  }) {
+    super(params.message, { cause: params.cause });
+    this.name = 'ApiError';
+    this.category = params.category;
+    this.status = params.status;
+    this.userMessage = params.userMessage;
+  }
+}
+
+export interface HttpGetOptions {
+  url: URL;
+  timeoutMs?: number;
+  maxRetries?: number;
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+  dedupe?: boolean;
+}
+
+interface InFlightEntry {
+  promise: Promise<unknown>;
+  controller: AbortController;
+  subscribers: number;
+}
+
+const inFlightRequests = new Map<string, InFlightEntry>();
+
+export function clearInFlightRequestsForTests(): void {
+  inFlightRequests.clear();
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status <= 599);
+}
+
+function isRetryableError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  if (error.category === 'network' || error.category === 'timeout') {
+    return true;
+  }
+  if (error.category === 'http' && typeof error.status === 'number') {
+    return isTransientStatus(error.status);
+  }
+  return false;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      new ApiError({
+        category: 'aborted',
+        message: 'Request cancelled before retry delay.',
+        userMessage: 'Request was cancelled.',
+      }),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(
+        new ApiError({
+          category: 'aborted',
+          message: 'Request cancelled during retry delay.',
+          userMessage: 'Request was cancelled.',
+        }),
+      );
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchJsonOnce(
+  url: URL,
+  timeoutMs: number,
+  parentSignal: AbortSignal,
+  headers?: Record<string, string>,
+): Promise<unknown> {
+  if (parentSignal.aborted) {
+    throw new ApiError({
+      category: 'aborted',
+      message: 'Request was aborted.',
+      userMessage: 'Request was cancelled.',
+    });
+  }
+
+  const attemptController = new AbortController();
+  let timedOut = false;
+
+  const onParentAbort = () => {
+    attemptController.abort();
+  };
+  parentSignal.addEventListener('abort', onParentAbort, { once: true });
+
+  const timeoutHandle = setTimeout(() => {
+    timedOut = true;
+    attemptController.abort();
+  }, timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...headers,
+      },
+      signal: attemptController.signal,
+    });
+  } catch (err) {
+    clearTimeout(timeoutHandle);
+    parentSignal.removeEventListener('abort', onParentAbort);
+
+    if (timedOut) {
+      throw new ApiError({
+        category: 'timeout',
+        message: `Request timed out after ${timeoutMs}ms: ${url.origin}${url.pathname}`,
+        userMessage: 'The prayer-time service took too long to respond. Please try again.',
+        cause: err,
+      });
+    }
+    if (parentSignal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw new ApiError({
+        category: 'aborted',
+        message: 'Request aborted by caller.',
+        userMessage: 'Request was cancelled.',
+        cause: err,
+      });
+    }
+    throw new ApiError({
+      category: 'network',
+      message: `Network request failed for ${url.origin}${url.pathname}`,
+      userMessage: 'Could not reach the service. Check your internet connection and try again.',
+      cause: err,
+    });
+  }
+
+  clearTimeout(timeoutHandle);
+  parentSignal.removeEventListener('abort', onParentAbort);
+
+  const contentType = response.headers.get('content-type') ?? '';
+  const isJsonContentType = /\bapplication\/(?:json|problem\+json)\b/i.test(contentType);
+
+  let rawText: string;
+  try {
+    rawText = await response.text();
+  } catch (err) {
+    throw new ApiError({
+      category: 'network',
+      message: `Failed to read response body (${response.status}).`,
+      userMessage: 'Connection was interrupted while loading timings.',
+      status: response.status,
+      cause: err,
+    });
+  }
+
+  if (!response.ok) {
+    // Attempt to read structured JSON error only if JSON content-type
+    let providerMessage: string | undefined;
+    if (isJsonContentType) {
+      try {
+        const errPayload = JSON.parse(rawText) as { data?: unknown; status?: unknown };
+        if (typeof errPayload.data === 'string' && errPayload.data.trim().length > 0) {
+          providerMessage = errPayload.data.trim();
+        }
+      } catch {
+        // Ignore parse failure on error body
+      }
+    }
+    throw new ApiError({
+      category: 'http',
+      status: response.status,
+      message: `HTTP ${response.status} from ${url.origin}${url.pathname}${providerMessage ? `: ${providerMessage}` : ''}`,
+      userMessage:
+        response.status === 429
+          ? 'The service is temporarily rate-limiting requests. Please wait a moment and try again.'
+          : 'Unable to retrieve timings from the prayer-time service right now.',
+    });
+  }
+
+  if (!isJsonContentType) {
+    throw new ApiError({
+      category: 'content_type',
+      status: response.status,
+      message: `Expected JSON content-type, got "${contentType || 'missing'}"`,
+      userMessage: 'The service returned an unexpected format instead of prayer data.',
+    });
+  }
+
+  try {
+    return JSON.parse(rawText) as unknown;
+  } catch (err) {
+    throw new ApiError({
+      category: 'invalid_json',
+      status: response.status,
+      message: 'Response body contained malformed JSON.',
+      userMessage: 'The prayer-time service returned unreadable data.',
+      cause: err,
+    });
+  }
+}
+
+async function fetchJsonWithRetry(
+  url: URL,
+  timeoutMs: number,
+  maxRetries: number,
+  signal: AbortSignal,
+  headers?: Record<string, string>,
+): Promise<unknown> {
+  let attempt = 0;
+  let lastError: unknown;
+
+  while (attempt <= maxRetries) {
+    try {
+      return await fetchJsonOnce(url, timeoutMs, signal, headers);
+    } catch (err) {
+      lastError = err;
+      if (attempt >= maxRetries || !isRetryableError(err) || signal.aborted) {
+        throw err;
+      }
+      const backoffMs = Math.min(2000, 350 * 2 ** attempt);
+      attempt += 1;
+      await sleepWithSignal(backoffMs, signal);
+    }
+  }
+
+  throw lastError;
+}
+
+/**
+ * Centralized JSON GET client with timeout, retry, AbortSignal support, and safe request deduplication.
+ * If one caller aborts while another active caller shares the same in-flight GET, the network call continues
+ * for the remaining subscriber and only aborts when the last subscriber cancels.
+ */
+export async function httpGetJson(options: HttpGetOptions): Promise<unknown> {
+  const {
+    url,
+    timeoutMs = 12_000,
+    maxRetries = 2,
+    signal,
+    headers,
+    dedupe = true,
+  } = options;
+
+  if (signal?.aborted) {
+    throw new ApiError({
+      category: 'aborted',
+      message: 'Request was already aborted.',
+      userMessage: 'Request was cancelled.',
+    });
+  }
+
+  const key = url.toString();
+
+  if (!dedupe) {
+    const controller = new AbortController();
+    const onAbort = () => {
+      controller.abort();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await fetchJsonWithRetry(url, timeoutMs, maxRetries, controller.signal, headers);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  let entry = inFlightRequests.get(key);
+  if (!entry) {
+    const sharedController = new AbortController();
+    const sharedPromise = fetchJsonWithRetry(
+      url,
+      timeoutMs,
+      maxRetries,
+      sharedController.signal,
+      headers,
+    ).finally(() => {
+      inFlightRequests.delete(key);
+    });
+
+    entry = {
+      promise: sharedPromise,
+      controller: sharedController,
+      subscribers: 0,
+    };
+    inFlightRequests.set(key, entry);
+  }
+
+  entry.subscribers += 1;
+
+  return new Promise<unknown>((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onCallerAbort);
+    };
+
+    const onCallerAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      entry.subscribers = Math.max(0, entry.subscribers - 1);
+      if (entry.subscribers === 0) {
+        entry.controller.abort();
+        inFlightRequests.delete(key);
+      }
+      reject(
+        new ApiError({
+          category: 'aborted',
+          message: 'Request cancelled by caller.',
+          userMessage: 'Request was cancelled.',
+        }),
+      );
+    };
+
+    signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+    entry.promise.then(
+      (data) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        entry.subscribers = Math.max(0, entry.subscribers - 1);
+        resolve(data);
+      },
+      (err: unknown) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        entry.subscribers = Math.max(0, entry.subscribers - 1);
+        reject(err);
+      },
+    );
+  });
+}
