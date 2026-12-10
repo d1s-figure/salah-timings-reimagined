@@ -1,23 +1,19 @@
-import { useEffect, useState } from 'react';
-import { Compass, MapPin, ShieldAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Compass } from 'lucide-react';
 import { calculateQibla } from '../domain/qibla';
 import { useSettings } from '../state/useSettings';
 
-interface QiblaViewProps {
-  onOpenLocationDialog: () => void;
-}
-
 type SensorState =
   | { status: 'idle' }
+  | { status: 'needs-gesture' }
   | { status: 'requesting' }
   | {
       status: 'active';
       headingDeg: number | null;
       isTrueNorthCertain: boolean;
-      note: string;
     }
-  | { status: 'denied'; message: string }
-  | { status: 'unsupported'; message: string };
+  | { status: 'denied' }
+  | { status: 'unavailable' };
 
 interface ExtendedOrientationEvent extends DeviceOrientationEvent {
   webkitCompassHeading?: number;
@@ -25,15 +21,51 @@ interface ExtendedOrientationEvent extends DeviceOrientationEvent {
 }
 
 interface OrientationStatic {
-  requestPermission?: () => Promise<'granted' | 'denied'>;
+  requestPermission?: () => Promise<'granted' | 'denied' | 'prompt'>;
 }
 
-export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
+export function QiblaView() {
   const { settings } = useSettings();
   const { location } = settings;
   const qibla = calculateQibla(location.latitude, location.longitude);
 
-  const [sensorState, setSensorState] = useState<SensorState>({ status: 'idle' });
+  const [sensorState, setSensorState] = useState<SensorState>(() => {
+    if (typeof window === 'undefined' || !window.isSecureContext || !('DeviceOrientationEvent' in window)) {
+      return { status: 'unavailable' };
+    }
+    const OrientationCtor = window.DeviceOrientationEvent as unknown as OrientationStatic;
+    if (typeof OrientationCtor.requestPermission === 'function') {
+      return { status: 'needs-gesture' };
+    }
+    return { status: 'active', headingDeg: null, isTrueNorthCertain: false };
+  });
+
+  useEffect(() => {
+    if (sensorState.status !== 'needs-gesture') {
+      return;
+    }
+    if (
+      typeof navigator === 'undefined' ||
+      !('permissions' in navigator) ||
+      typeof navigator.permissions.query !== 'function'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void navigator.permissions
+      .query({ name: 'accelerometer' as PermissionName })
+      .then((res) => {
+        if (!cancelled && res.state === 'granted') {
+          setSensorState({ status: 'active', headingDeg: null, isTrueNorthCertain: false });
+        }
+      })
+      .catch(() => {
+        // Ignore unsupported Permissions API sensor query (e.g., iOS Safari)
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sensorState.status]);
 
   useEffect(() => {
     if (sensorState.status !== 'active') {
@@ -44,11 +76,7 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
     let receivedAbsoluteEvent = false;
     const noDataTimer = window.setTimeout(() => {
       if (!gotValidReading) {
-        setSensorState({
-          status: 'unsupported',
-          message:
-            'No magnetometer or orientation readings arrived from this device. Use the True North numeric bearing above.',
-        });
+        setSensorState({ status: 'unavailable' });
       }
     }, 3000);
 
@@ -64,9 +92,6 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
           status: 'active',
           headingDeg: Math.round(normalized * 10) / 10,
           isTrueNorthCertain: accurate,
-          note: accurate
-            ? 'Live magnetic/compass sensor active. Calibration accuracy depends on your device.'
-            : 'Device compass reports uncalibrated heading. Rotate device in a figure-8 or rely on True North bearing.',
         });
         return;
       }
@@ -76,7 +101,6 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
         if (isAbsolute) {
           receivedAbsoluteEvent = true;
         } else if (receivedAbsoluteEvent) {
-          // Do not allow non-absolute relative events to overwrite verified absolute readings
           return;
         }
 
@@ -86,9 +110,6 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
           status: 'active',
           headingDeg: Math.round(headingFromAlpha * 10) / 10,
           isTrueNorthCertain: isAbsolute,
-          note: isAbsolute
-            ? 'Absolute device orientation active; verify against visual landmarks when possible.'
-            : 'Relative device heading only (not guaranteed True North). Do not treat as an absolute compass without calibration.',
         });
       }
     };
@@ -110,69 +131,44 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
     };
   }, [sensorState.status]);
 
-  const handleEnableCompass = async () => {
-    if (typeof window === 'undefined') return;
-
-    if (!window.isSecureContext) {
-      setSensorState({
-        status: 'unsupported',
-        message:
-          'Compass sensors require a secure HTTPS context. Use the numeric True North bearing below.',
-      });
+  const handleRequestPermission = useCallback(async () => {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      setSensorState({ status: 'unavailable' });
       return;
     }
-
-    if (!('DeviceOrientationEvent' in window)) {
-      setSensorState({
-        status: 'unsupported',
-        message: 'Device orientation sensors are unavailable in this browser.',
-      });
-      return;
-    }
-
     const OrientationCtor = window.DeviceOrientationEvent as unknown as OrientationStatic;
     if (typeof OrientationCtor.requestPermission === 'function') {
       setSensorState({ status: 'requesting' });
       try {
         const result = await OrientationCtor.requestPermission();
+        if (result === 'denied') {
+          setSensorState({ status: 'denied' });
+          return;
+        }
         if (result !== 'granted') {
-          setSensorState({
-            status: 'denied',
-            message:
-              'Motion & orientation permission was denied. You can continue using the True North bearing.',
-          });
+          setSensorState({ status: 'needs-gesture' });
           return;
         }
       } catch {
-        setSensorState({
-          status: 'denied',
-          message: 'Unable to obtain motion & orientation permission from this browser.',
-        });
+        setSensorState({ status: 'denied' });
         return;
       }
     }
-
-    setSensorState({
-      status: 'active',
-      headingDeg: null,
-      isTrueNorthCertain: false,
-      note: 'Listening for device orientation sensors…',
-    });
-  };
+    setSensorState({ status: 'active', headingDeg: null, isTrueNorthCertain: false });
+  }, []);
 
   const activeHeading =
     sensorState.status === 'active' && sensorState.headingDeg !== null
       ? sensorState.headingDeg
       : null;
 
-  // Dial rotates only if we actually have a numeric device heading; otherwise stays fixed to True North!
   const dialRotation = activeHeading !== null ? -activeHeading : 0;
   const qiblaAngle = qibla.bearingDeg ?? 0;
 
   return (
     <div className="qibla-layout">
       <section className="card" aria-labelledby="qibla-heading">
-        <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
           <div>
             <h1
               id="qibla-heading"
@@ -180,11 +176,11 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
             >
               Qibla Direction
             </h1>
-            <p className="field-hint" style={{ marginTop: '4px' }}>
-              Calculated locally via spherical great-circle formula from{' '}
-              <strong>{location.displayName}</strong> ({location.latitude.toFixed(4)}°,{' '}
-              {location.longitude.toFixed(4)}°) to the Kaaba (21.4225° N, 39.8262° E).
-            </p>
+            {qibla.distanceKm !== null && !qibla.atKaaba && (
+              <p className="field-hint" style={{ marginTop: '4px' }}>
+                {qibla.distanceKm.toLocaleString()} km to Makkah
+              </p>
+            )}
           </div>
 
           {!qibla.valid ? (
@@ -192,113 +188,47 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
               {qibla.error}
             </div>
           ) : qibla.atKaaba ? (
-            <div className="hero-countdown-block" style={{ margin: 0 }}>
-              <p className="hero-eyebrow">Location status</p>
+            <div className="hero-countdown-block" style={{ margin: 0, borderBottom: 0 }}>
               <p className="hero-prayer-name">At the Kaaba</p>
-              <p className="hero-subline">
-                Selected coordinates are directly at Al-Masjid al-Haram in Makkah.
-              </p>
+              <p className="hero-subline">Al-Masjid al-Haram, Makkah</p>
             </div>
           ) : qibla.bearingDeg !== null ? (
-            <div className="hero-countdown-block" style={{ margin: 0 }}>
-              <p className="hero-eyebrow">True North Initial Bearing</p>
+            <div className="hero-countdown-block" style={{ margin: 0, borderBottom: 0 }}>
+              <p className="hero-eyebrow">Bearing from True North</p>
               <p className="hero-countdown-digits" style={{ marginBottom: '4px' }}>
                 {qibla.bearingDeg.toFixed(1)}° {qibla.cardinal}
               </p>
-              <p className="hero-subline">
-                Clockwise from True North · Great-circle distance:{' '}
-                <strong>{qibla.distanceKm?.toLocaleString()} km</strong>
-              </p>
-              {qibla.atPole && (
-                <p className="field-hint" style={{ marginTop: 'var(--space-2)' }}>
-                  Near the geographic {qibla.atPole === 'north' ? 'North' : 'South'} Pole, direction
-                  follows the Kaaba meridian ({qibla.bearingDeg}°).
-                </p>
-              )}
-              {qibla.isAntipodal && (
-                <p className="field-hint" style={{ marginTop: 'var(--space-2)' }}>
-                  Near the antipodal point of Makkah, all great-circle paths share nearly equal
-                  distance.
+              {sensorState.status === 'active' && sensorState.headingDeg !== null && (
+                <p className="hero-subline">
+                  Live heading: {sensorState.headingDeg.toFixed(0)}°
+                  {!sensorState.isTrueNorthCertain ? ' (uncalibrated)' : ''}
                 </p>
               )}
             </div>
           ) : null}
 
-          {/* Sensor Progressive Enhancement */}
-          <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-            {sensorState.status !== 'active' ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void handleEnableCompass()}
-                disabled={sensorState.status === 'requesting' || !qibla.valid || qibla.atKaaba}
-              >
-                <Compass size={17} aria-hidden="true" />
-                <span>
-                  {sensorState.status === 'requesting'
-                    ? 'Requesting compass access…'
-                    : 'Enable live device compass (optional)'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setSensorState({ status: 'idle' })}
-              >
-                <span>Disable live compass (return to True North dial)</span>
-              </button>
-            )}
+          {sensorState.status === 'requesting' && (
+            <p className="field-hint">Requesting compass permission…</p>
+          )}
 
-            {sensorState.status === 'active' && (
-              <div
-                role="status"
-                className={`status-banner ${sensorState.isTrueNorthCertain ? 'status-banner-live' : 'status-banner-warn'}`}
-                style={{ marginBottom: 0 }}
-              >
-                <div>
-                  <strong>
-                    {activeHeading !== null
-                      ? `Device heading: ${activeHeading.toFixed(1)}° (${sensorState.isTrueNorthCertain ? 'Absolute' : 'Uncertain / Relative'})`
-                      : 'Waiting for compass reading…'}
-                  </strong>
-                  <div style={{ fontSize: '0.84rem', marginTop: '2px' }}>{sensorState.note}</div>
-                </div>
-              </div>
-            )}
-
-            {(sensorState.status === 'denied' || sensorState.status === 'unsupported') && (
-              <div role="status" className="status-banner status-banner-warn" style={{ marginBottom: 0 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <ShieldAlert size={17} aria-hidden="true" />
-                  <span>{sensorState.message}</span>
-                </span>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ width: 'fit-content' }}
-            onClick={onOpenLocationDialog}
-          >
-            <MapPin size={16} aria-hidden="true" />
-            <span>Change location</span>
-          </button>
+          {sensorState.status === 'denied' && (
+            <p className="field-hint">
+              Compass access denied; showing fixed True North bearing.
+            </p>
+          )}
         </div>
       </section>
 
-      {/* Visual True-North Reference Dial */}
-      <section className="card qibla-dial-box" aria-label="Qibla bearing reference diagram">
+      {/* Compass Reference Dial */}
+      <section className="card qibla-dial-box" aria-label="Qibla compass dial">
         <svg
           className="qibla-svg"
           viewBox="0 0 260 260"
           role="img"
           aria-label={
             qibla.bearingDeg !== null
-              ? `Bearing dial showing Qibla at ${qibla.bearingDeg.toFixed(1)} degrees clockwise from True North`
-              : 'Qibla location indicator at the Kaaba'
+              ? `Qibla bearing ${qibla.bearingDeg.toFixed(1)} degrees clockwise from True North`
+              : 'At the Kaaba'
           }
         >
           <g transform={`rotate(${dialRotation} 130 130)`}>
@@ -389,11 +319,16 @@ export function QiblaView({ onOpenLocationDialog }: QiblaViewProps) {
           <circle cx="130" cy="130" r="5" fill="var(--text-primary)" />
         </svg>
 
-        <p className="field-hint" style={{ textAlign: 'center', maxWidth: '320px' }}>
-          {activeHeading !== null
-            ? 'Dial rotates with live sensor heading. Compare against True North (N) and beware nearby magnetic interference.'
-            : 'Fixed True-North reference dial. Align N with geographic North (via map or landmark), then face the highlighted Qibla arrow.'}
-        </p>
+        {sensorState.status === 'needs-gesture' && qibla.valid && !qibla.atKaaba && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleRequestPermission()}
+          >
+            <Compass size={16} aria-hidden="true" />
+            <span>Tap to start live compass</span>
+          </button>
+        )}
       </section>
     </div>
   );

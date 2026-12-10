@@ -114,7 +114,27 @@ export function migrateAndValidateSettings(raw: unknown): {
 
   const parsedStrict = UserSettingsV1Schema.safeParse(raw);
   if (parsedStrict.success) {
-    return { settings: parsedStrict.data, recoveredFromCorruption: false };
+    const dedupedSaved: SavedLocation[] = [];
+    for (const loc of parsedStrict.data.savedLocations) {
+      const exists = dedupedSaved.some(
+        (seen) =>
+          seen.id === loc.id ||
+          seen.displayName.trim().toLowerCase() === loc.displayName.trim().toLowerCase() ||
+          (Math.abs(seen.latitude - loc.latitude) < 0.02 &&
+            Math.abs(seen.longitude - loc.longitude) < 0.02 &&
+            seen.name.trim().toLowerCase() === loc.name.trim().toLowerCase()),
+      );
+      if (!exists) {
+        dedupedSaved.push(loc);
+      }
+    }
+    return {
+      settings:
+        dedupedSaved.length !== parsedStrict.data.savedLocations.length
+          ? { ...parsedStrict.data, savedLocations: dedupedSaved }
+          : parsedStrict.data,
+      recoveredFromCorruption: false,
+    };
   }
 
   const candidate = raw as Record<string, unknown>;

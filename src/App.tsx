@@ -158,10 +158,10 @@ export function App() {
               <img
                 src={`${APP_CONFIG.basePath}icon.svg`}
                 alt=""
-                width={30}
-                height={30}
+                width={34}
+                height={34}
                 aria-hidden="true"
-                style={{ borderRadius: '7px' }}
+                style={{ borderRadius: '8px' }}
               />
               <span className="brand-title">{APP_CONFIG.appName}</span>
             </button>
@@ -284,7 +284,6 @@ export function App() {
             isOnline={isOnline}
             onRefresh={() => todayQuery.forceRefresh()}
             onOpenLocationDialog={() => setLocationDialogOpen(true)}
-            onOpenSettings={() => navigate('settings')}
           />
         ) : (
           <Suspense
@@ -301,13 +300,12 @@ export function App() {
                 nowMs={nowMs}
               />
             ) : activeTab === 'qibla' ? (
-              <QiblaView onOpenLocationDialog={() => setLocationDialogOpen(true)} />
+              <QiblaView />
             ) : activeTab === 'settings' ? (
               <SettingsView
                 bundle={todayQuery.data}
                 isFetching={todayQuery.isFetching}
                 pwa={pwa}
-                onOpenLocationDialog={() => setLocationDialogOpen(true)}
                 onOpenPrivacy={() => navigate('privacy')}
               />
             ) : (
@@ -319,14 +317,6 @@ export function App() {
 
       <footer className="app-footer">
         <span>{APP_CONFIG.footerAttribution}</span>
-        <div className="footer-links">
-          <button type="button" className="link-btn" onClick={() => navigate('privacy')}>
-            Privacy &amp; Methodology
-          </button>
-          <button type="button" className="link-btn" onClick={() => navigate('settings')}>
-            Settings
-          </button>
-        </div>
       </footer>
 
       {/* Mobile Bottom Navigation */}

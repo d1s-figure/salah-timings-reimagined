@@ -3,33 +3,22 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
-  Clock,
-  Info,
   MapPin,
   Moon,
   RefreshCw,
-  SlidersHorizontal,
   WifiOff,
 } from 'lucide-react';
-import {
-  getAsrSchoolLabel,
-  getHighLatitudeLabel,
-  getMethodLabel,
-} from '../domain/methods';
+import { getAsrSchoolLabel, getMethodLabel } from '../domain/methods';
 import {
   computeNightInterval,
   getPrayerRowState,
   resolvePrayerState,
 } from '../domain/schedule';
-import {
-  PRAYER_NAMES,
-  type PrayerName,
-} from '../domain/types';
-import { useSettings } from '../state/useSettings';
+import { PRAYER_NAMES } from '../domain/types';
 import type { DailyBundleResult } from '../services/scheduleService';
+import { useSettings } from '../state/useSettings';
 import {
   formatCountdown,
-  formatDurationHuman,
   formatReadableDateInZone,
   formatTimeInZone,
   formatTimeWithSecondsInZone,
@@ -44,17 +33,7 @@ interface TodayViewProps {
   isOnline: boolean;
   onRefresh: () => Promise<void>;
   onOpenLocationDialog: () => void;
-  onOpenSettings: () => void;
 }
-
-const PRAYER_DESCRIPTIONS: Record<PrayerName, string> = {
-  Fajr: 'Dawn prayer until sunrise',
-  Sunrise: 'Informational marker (end of Fajr window)',
-  Dhuhr: 'Midday prayer after solar zenith',
-  Asr: 'Afternoon prayer',
-  Maghrib: 'Sunset prayer',
-  Isha: 'Night prayer',
-};
 
 export function TodayView({
   bundle,
@@ -64,16 +43,12 @@ export function TodayView({
   isOnline,
   onRefresh,
   onOpenLocationDialog,
-  onOpenSettings,
 }: TodayViewProps) {
   const { settings } = useSettings();
   const [nightExpanded, setNightExpanded] = useState(false);
-  const [methodologyExpanded, setMethodologyExpanded] = useState(false);
 
   const nightPanelId = useId();
-  const methodologyPanelId = useId();
 
-  // Initial skeleton only when there is no data yet
   if (isLoading && !bundle) {
     return (
       <section aria-label="Loading today's prayer timings" className="today-grid">
@@ -81,11 +56,10 @@ export function TodayView({
           <div className="skeleton" style={{ width: '55%', height: '24px' }} />
           <div className="skeleton" style={{ width: '40%', height: '18px' }} />
           <div className="skeleton" style={{ width: '70%', height: '56px' }} />
-          <div className="skeleton" style={{ width: '100%', height: '16px' }} />
         </div>
         <div className="card" style={{ display: 'grid', gap: 'var(--space-3)' }}>
           {PRAYER_NAMES.map((name) => (
-            <div key={name} className="skeleton" style={{ width: '100%', height: '52px' }} />
+            <div key={name} className="skeleton" style={{ width: '100%', height: '48px' }} />
           ))}
         </div>
       </section>
@@ -107,19 +81,17 @@ export function TodayView({
             ) : (
               <AlertTriangle size={22} aria-hidden="true" />
             )}
-            <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.6rem' }}>
-              {offlineState ? 'Offline — no saved timings for this configuration' : 'Timings unavailable'}
+            <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>
+              {offlineState ? 'Offline — no saved timings' : 'Timings unavailable'}
             </h1>
           </div>
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
             {offlineState
-              ? `No cached prayer schedule was found on this device for ${settings.location.displayName} with the selected calculation settings.`
-              : bundle?.refreshErrorMessage ??
-                'Could not load prayer timings right now. Please try refreshing.'}
+              ? `No saved schedule on this device for ${settings.location.displayName}.`
+              : bundle?.refreshErrorMessage ?? 'Could not load prayer timings right now.'}
           </p>
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-            Requested settings: {getMethodLabel(settings.calculationMethod)} ·{' '}
-            {getAsrSchoolLabel(settings.asrSchool)}
+            {getMethodLabel(settings.calculationMethod)} · {getAsrSchoolLabel(settings.asrSchool)}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
             <button
@@ -148,10 +120,7 @@ export function TodayView({
   const locationClock = formatTimeWithSecondsInZone(nowMs, tz, settings.timeFormat);
   const hijriLine = `${displayDay.hijri.day} ${displayDay.hijri.monthEn} ${displayDay.hijri.year} ${displayDay.hijri.designationAbbreviated}`;
 
-  const status = activeDay
-    ? resolvePrayerState(activeDay, bundle.tomorrow, nowMs)
-    : null;
-
+  const status = activeDay ? resolvePrayerState(activeDay, bundle.tomorrow, nowMs) : null;
   const countdown =
     status && status.remainingMs !== null ? formatCountdown(status.remainingMs) : null;
 
@@ -166,19 +135,41 @@ export function TodayView({
 
   const freshnessBadge = getFreshnessBadge(bundle, displayDay.hasLocalOffsets, isOnline);
 
+  const regionParts = [settings.location.region, settings.location.country].filter(Boolean);
+  const regionWithDefault =
+    regionParts.length > 0
+      ? `${regionParts.join(', ')}${settings.location.source === 'default' ? ' (Default)' : ''}`
+      : settings.location.source === 'default'
+        ? 'Default location'
+        : '';
+  const hijriOffsetText =
+    settings.hijriOffsetDays !== 0
+      ? ` (${settings.hijriOffsetDays > 0 ? `+${settings.hijriOffsetDays}` : settings.hijriOffsetDays}d)`
+      : '';
+  const heroMetaLine = [regionWithDefault, `${hijriLine}${hijriOffsetText}`, tzOffsetLabel]
+    .filter(Boolean)
+    .join(' · ');
+
+  const firstThirdDisplayStartMs =
+    night?.valid && night.nightStartMs !== undefined && night.firstThirdEndMs !== undefined
+      ? activeDay &&
+        activeDay.instantsMs.Isha >= night.nightStartMs &&
+        activeDay.instantsMs.Isha < night.firstThirdEndMs
+        ? activeDay.instantsMs.Isha
+        : night.nightStartMs
+      : undefined;
+
   return (
-    <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
-      {/* Honest status banner when older-date fallback, refresh error, or offline cached */}
+    <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
       {isOlderFallbackOnly && (
         <div role="status" className="status-banner status-banner-warn">
           <div>
             <strong>
               {!isOnline || bundle.isOffline
                 ? `Offline — older saved date (${displayDay.readableDate}).`
-                : `Saved older date (${displayDay.readableDate}) — live update unavailable.`}
+                : `Saved older date (${displayDay.readableDate}).`}
             </strong>{' '}
-            Today’s schedule is not cached yet for {settings.location.displayName}. Do not rely on
-            this as today’s exact timetable.
+            Today’s schedule is unavailable right now.
           </div>
           <button
             type="button"
@@ -196,7 +187,10 @@ export function TodayView({
         <div role="status" className="status-banner status-banner-warn">
           <span>
             {bundle.refreshErrorMessage} Showing saved timings from{' '}
-            {bundle.fetchedAtMs ? formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat) : 'cache'}.
+            {bundle.fetchedAtMs
+              ? formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat)
+              : 'cache'}
+            .
           </span>
           <button
             type="button"
@@ -213,7 +207,6 @@ export function TodayView({
       <div className="today-grid">
         {/* Hero Card */}
         <section className="hero-card" aria-labelledby="today-location-heading">
-          {/* Restrained geometric ornament */}
           <svg className="hero-ornament" viewBox="0 0 200 200" fill="none" aria-hidden="true">
             <rect
               x="40"
@@ -237,42 +230,35 @@ export function TodayView({
             <circle cx="100" cy="100" r="46" stroke="currentColor" strokeWidth="1.5" />
           </svg>
 
-          <div className="hero-meta-row">
+          <h1 id="today-location-heading" className="sr-only">
+            {settings.location.displayName}
+          </h1>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-2)',
+              marginBottom: 'var(--space-3)',
+            }}
+          >
+            <p className="hero-date-line" style={{ margin: 0 }}>
+              {isOlderFallbackOnly
+                ? `${displayDay.gregorian.weekdayEn}, ${displayDay.readableDate}`
+                : `${locationNowDate} · ${locationClock}`}
+            </p>
             <span className={`badge ${freshnessBadge.className}`}>
               {freshnessBadge.label}
             </span>
-            <span className="badge badge-neutral">
-              {settings.location.source === 'default'
-                ? 'Default location'
-                : settings.location.source === 'gps'
-                  ? 'GPS coordinates'
-                  : 'Selected city'}
-            </span>
           </div>
 
-          <div>
-            <h1 id="today-location-heading" className="hero-location-title">
-              {settings.location.displayName}
-            </h1>
-            <p className="hero-date-line">
-              {isOlderFallbackOnly
-                ? `Saved timetable for ${displayDay.gregorian.weekdayEn}, ${displayDay.readableDate}`
-                : `${locationNowDate} · ${locationClock}`}
-            </p>
-            <p className="hero-hijri-line">
-              {hijriLine}
-              {settings.hijriOffsetDays !== 0
-                ? ` (Hijri adjusted ${settings.hijriOffsetDays > 0 ? `+${settings.hijriOffsetDays}` : settings.hijriOffsetDays}d)`
-                : ''}
-              {' · '}
-              <span>
-                {tz} ({tzOffsetLabel})
-              </span>
-            </p>
-          </div>
+          <p className="hero-hijri-line" style={{ margin: 0 }}>
+            {heroMetaLine}
+          </p>
 
           {/* Next Prayer Hero Countdown */}
-          <div className="hero-countdown-block">
+          <div className="hero-countdown-block" style={{ marginBottom: 0, borderBottom: 0, paddingBottom: 0 }}>
             {isOlderFallbackOnly ? (
               <div>
                 <p className="hero-eyebrow">Live countdown unavailable</p>
@@ -282,21 +268,16 @@ export function TodayView({
               </div>
             ) : status?.missingTomorrowForNextFajr ? (
               <div>
-                <p className="hero-eyebrow">Next obligatory prayer · Fajr (Tomorrow)</p>
+                <p className="hero-eyebrow">Next obligatory prayer · Tomorrow</p>
                 <p className="hero-prayer-name">Fajr</p>
-                <p className="hero-subline">
-                  Tomorrow’s Fajr timing could not be fetched yet, so an exact countdown is hidden
-                  rather than estimated.
-                </p>
+                <p className="hero-subline">Tomorrow’s Fajr timing is unavailable right now.</p>
               </div>
             ) : status && status.nextPrayer && status.nextPrayerInstantMs !== null ? (
               <div>
                 <p className="hero-eyebrow">
-                  Next obligatory prayer
-                  {status.nextPrayerDay === 'tomorrow' ? ' · Tomorrow' : ''}
+                  Next prayer{status.nextPrayerDay === 'tomorrow' ? ' · Tomorrow' : ''}
                 </p>
                 <p className="hero-prayer-name">{status.nextPrayer}</p>
-                {/* aria-hidden on ticking seconds prevents screen readers announcing every second */}
                 <p
                   className="hero-countdown-digits"
                   aria-hidden="true"
@@ -317,55 +298,12 @@ export function TodayView({
                   {' · '}
                   {status.activePrayer
                     ? status.isPreFajrOvernight
-                      ? `Overnight ${status.activePrayer} window`
-                      : `Current window: ${status.activePrayer}`
-                    : 'Between Sunrise and Dhuhr'}
+                      ? `Current: ${status.activePrayer}`
+                      : `Current: ${status.activePrayer}`
+                    : 'Between Sunrise & Dhuhr'}
                 </p>
               </div>
             ) : null}
-          </div>
-
-          {/* Subtle Accessible Day Progress Bar */}
-          {!isOlderFallbackOnly && status && status.dayProgressPercent !== null && (
-            <div className="day-progress-wrap">
-              <div className="day-progress-labels">
-                <span>Fajr {formatTimeInZone(displayDay.instantsMs.Fajr, tz, settings.timeFormat)}</span>
-                <span>Day arc ({Math.round(status.dayProgressPercent)}%)</span>
-                <span>Isha {formatTimeInZone(displayDay.instantsMs.Isha, tz, settings.timeFormat)}</span>
-              </div>
-              <div
-                className="day-progress-track"
-                role="progressbar"
-                aria-label="Daylight prayer arc from Fajr to Isha"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(status.dayProgressPercent)}
-              >
-                <div
-                  className="day-progress-fill"
-                  style={{ width: `${status.dayProgressPercent}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Action Row */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-              marginTop: 'var(--space-4)',
-            }}
-          >
-            <button type="button" className="btn btn-secondary" onClick={onOpenLocationDialog}>
-              <MapPin size={16} aria-hidden="true" />
-              <span>Change location</span>
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onOpenSettings}>
-              <SlidersHorizontal size={16} aria-hidden="true" />
-              <span>Method &amp; settings</span>
-            </button>
           </div>
         </section>
 
@@ -374,35 +312,33 @@ export function TodayView({
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
+              flexWrap: 'wrap',
+              alignItems: 'baseline',
               justifyContent: 'space-between',
-              gap: 'var(--space-2)',
-              marginBottom: 'var(--space-4)',
+              gap: 'var(--space-1) var(--space-2)',
+              marginBottom: 'var(--space-3)',
             }}
           >
-            <div>
-              <h2
-                id="today-timetable-heading"
-                style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.35rem' }}
-              >
-                {isOlderFallbackOnly ? `Saved Timetable (${displayDay.readableDate})` : "Today's Prayer Times"}
-              </h2>
-              <p className="field-hint" style={{ marginTop: '2px' }}>
-                {bundle.fetchedAtMs
-                  ? `Last updated ${formatReadableDateInZone(bundle.fetchedAtMs, tz)} at ${formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat)}`
-                  : 'Timings loaded'}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => void onRefresh()}
-              disabled={isFetching}
-              aria-label="Refresh prayer timings"
+            <h2
+              id="today-timetable-heading"
+              style={{
+                margin: 0,
+                fontFamily: 'var(--font-serif)',
+                fontSize: 'clamp(1.12rem, 4.2vw, 1.35rem)',
+              }}
             >
-              <RefreshCw size={15} aria-hidden="true" />
-              <span>{isFetching ? 'Refreshing…' : 'Refresh'}</span>
-            </button>
+              {isOlderFallbackOnly
+                ? `Saved Timetable (${displayDay.readableDate})`
+                : "Today's Prayer Times"}
+            </h2>
+            {bundle.fetchedAtMs && (
+              <span
+                className="field-hint"
+                style={{ fontSize: '0.78rem', whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                Updated {formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat)}
+              </span>
+            )}
           </div>
 
           <ul className="timetable-list">
@@ -424,27 +360,22 @@ export function TodayView({
                       : 'prayer-row';
 
               return (
-                <li key={prayer} className={rowClass} data-testid={`prayer-row-${prayer.toLowerCase()}`}>
-                  <div className="prayer-row-name-wrap">
-                    <span className="prayer-row-name">
-                      <span>{prayer}</span>
-                      {rowState === 'active' && (
-                        <span className="badge badge-live">Active window</span>
-                      )}
-                      {rowState === 'next' && (
-                        <span className="badge badge-warn">Next prayer</span>
-                      )}
-                      {isSunrise && (
-                        <span className="badge badge-neutral">Informational</span>
-                      )}
-                      {offset !== 0 && (
-                        <span className="badge badge-neutral">
-                          Adjusted {offset > 0 ? `+${offset}` : offset}m
-                        </span>
-                      )}
-                    </span>
-                    <span className="prayer-row-note">{PRAYER_DESCRIPTIONS[prayer]}</span>
-                  </div>
+                <li
+                  key={prayer}
+                  className={rowClass}
+                  data-testid={`prayer-row-${prayer.toLowerCase()}`}
+                >
+                  <span className="prayer-row-name">
+                    <span>{prayer}</span>
+                    {rowState === 'active' && <span className="badge badge-live">Active</span>}
+                    {rowState === 'next' && <span className="badge badge-warn">Next</span>}
+                    {isSunrise && <span className="badge badge-neutral">Informational</span>}
+                    {offset !== 0 && (
+                      <span className="badge badge-neutral">
+                        {offset > 0 ? `+${offset}` : offset}m
+                      </span>
+                    )}
+                  </span>
                   <span className="prayer-row-time">
                     {formatTimeInZone(displayDay.instantsMs[prayer], tz, settings.timeFormat)}
                   </span>
@@ -468,13 +399,11 @@ export function TodayView({
             <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <Moon size={19} aria-hidden="true" />
               <span>
-                <strong style={{ display: 'block', fontSize: '1rem' }}>
-                  Night &amp; Tahajjud (Maghrib to Fajr)
-                </strong>
+                <strong style={{ display: 'block', fontSize: '1rem' }}>Night &amp; Tahajjud</strong>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                   {night.valid && night.lastThirdStartMs && night.nightEndMs
                     ? `Final third: ${formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} – ${formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}`
-                    : 'View night midpoint and thirds'}
+                    : 'Night divisions'}
                 </span>
               </span>
             </span>
@@ -488,160 +417,63 @@ export function TodayView({
           {nightExpanded && (
             <div id={nightPanelId} className="disclosure-body">
               {!night.valid ||
-              night.totalDurationMs === undefined ||
               night.nightStartMs === undefined ||
               night.firstThirdEndMs === undefined ||
-              night.midpointMs === undefined ||
               night.lastThirdStartMs === undefined ||
-              night.nightEndMs === undefined ? (
+              night.nightEndMs === undefined ||
+              firstThirdDisplayStartMs === undefined ? (
                 <p className="field-hint" style={{ marginTop: 'var(--space-4)' }}>
                   {night.reason}
                 </p>
               ) : (
-                <>
-                  <p className="field-hint" style={{ marginTop: 'var(--space-4)' }}>
-                    {night.scope === 'ongoing-overnight'
-                      ? 'Ongoing overnight interval from yesterday’s Maghrib to today’s Fajr.'
-                      : activeDay && nowMs >= activeDay.instantsMs.Maghrib
-                        ? 'Current night interval from today’s Maghrib to tomorrow’s Fajr.'
-                        : 'Upcoming night interval from today’s Maghrib to tomorrow’s Fajr.'}{' '}
-                    Total night duration:{' '}
-                    <strong>{formatDurationHuman(night.totalDurationMs)}</strong>. Computed from
-                    exact underlying timestamps without premature rounding.
-                    {night.hasLocalOffsets ? ' Includes your local prayer adjustments.' : ''}
-                  </p>
-
-                  <div className="night-grid">
-                    <div className="night-segment">
-                      <div className="night-label">First Third</div>
-                      <div className="night-value">
-                        {formatTimeInZone(night.nightStartMs, tz, settings.timeFormat)} –{' '}
-                        {formatTimeInZone(night.firstThirdEndMs, tz, settings.timeFormat)}
-                      </div>
+                <div className="night-grid">
+                  <div className="night-segment">
+                    <div className="night-label">
+                      {firstThirdDisplayStartMs > night.nightStartMs
+                        ? 'First Third (from Isha)'
+                        : 'First Third'}
                     </div>
-
-                    <div className="night-segment">
-                      <div className="night-label">Middle Third &amp; Midpoint</div>
-                      <div className="night-value">
-                        {formatTimeInZone(night.firstThirdEndMs, tz, settings.timeFormat)} –{' '}
-                        {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)}
-                      </div>
-                      <div className="prayer-row-note" style={{ marginTop: '4px' }}>
-                        Night midpoint: {formatTimeInZone(night.midpointMs, tz, settings.timeFormat)}
-                      </div>
+                    <div className="night-value">
+                      {formatTimeInZone(firstThirdDisplayStartMs, tz, settings.timeFormat)} –{' '}
+                      {formatTimeInZone(night.firstThirdEndMs, tz, settings.timeFormat)}
                     </div>
-
-                    <div className="night-segment night-segment-highlight">
-                      <div className="night-label">Final Third (Tahajjud)</div>
-                      <div className="night-value">
-                        {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} –{' '}
-                        {formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}
-                      </div>
+                    {night.ishaAfterFirstThird && (
                       <div className="prayer-row-note" style={{ marginTop: '4px' }}>
-                        Concludes exactly at Fajr
+                        Isha begins after first third
                       </div>
+                    )}
+                  </div>
+
+                  <div className="night-segment">
+                    <div className="night-label">Middle Third</div>
+                    <div className="night-value">
+                      {formatTimeInZone(night.firstThirdEndMs, tz, settings.timeFormat)} –{' '}
+                      {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)}
                     </div>
                   </div>
 
-                  {night.ishaAfterFirstThird && (
-                    <p
-                      className="status-banner status-banner-warn"
-                      style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}
-                    >
-                      Note: On this date, Isha begins after the end of the first third of the
-                      Maghrib–Fajr interval. Follow your local mosque or trusted scholar when
-                      applying night-prayer conventions.
-                    </p>
-                  )}
-                </>
+                  <div className="night-segment night-segment-highlight">
+                    <div className="night-label">Final Third · Most Beneficial</div>
+                    <div className="night-value">
+                      {formatTimeInZone(night.lastThirdStartMs, tz, settings.timeFormat)} –{' '}
+                      {formatTimeInZone(night.nightEndMs, tz, settings.timeFormat)}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
           )}
         </section>
       )}
 
-      {/* Accessible Methodology Details & Mosque Disclaimer */}
-      <section className="disclosure-card" aria-label="Calculation methodology details">
-        <button
-          type="button"
-          className="disclosure-trigger"
-          aria-expanded={methodologyExpanded}
-          aria-controls={methodologyPanelId}
-          onClick={() => setMethodologyExpanded((v) => !v)}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-            <Info size={19} aria-hidden="true" />
-            <span>
-              <strong style={{ display: 'block', fontSize: '1rem' }}>
-                Methodology: {displayDay.meta.methodName}
-              </strong>
-              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                Asr: {getAsrSchoolLabel(displayDay.meta.school)} · High latitude:{' '}
-                {getHighLatitudeLabel(displayDay.meta.latitudeAdjustmentMethod)}
-              </span>
-            </span>
-          </span>
-          {methodologyExpanded ? (
-            <ChevronUp size={18} aria-hidden="true" />
-          ) : (
-            <ChevronDown size={18} aria-hidden="true" />
-          )}
-        </button>
-
-        {methodologyExpanded && (
-          <div id={methodologyPanelId} className="disclosure-body">
-            <dl
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                gap: 'var(--space-3)',
-                marginTop: 'var(--space-4)',
-                marginBottom: 'var(--space-3)',
-              }}
-            >
-              <div>
-                <dt className="field-hint">Confirmed Calculation Method</dt>
-                <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                  {displayDay.meta.methodName} (ID #{displayDay.meta.methodId})
-                  {settings.calculationMethod === 'auto' ? ' — selected automatically by provider' : ''}
-                </dd>
-              </div>
-              <div>
-                <dt className="field-hint">Asr Juristic School</dt>
-                <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                  {getAsrSchoolLabel(displayDay.meta.school)}
-                </dd>
-              </div>
-              <div>
-                <dt className="field-hint">High-Latitude Rule</dt>
-                <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                  {getHighLatitudeLabel(displayDay.meta.latitudeAdjustmentMethod)}
-                </dd>
-              </div>
-              <div>
-                <dt className="field-hint">Coordinates &amp; Timezone</dt>
-                <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
-                  {displayDay.meta.latitude.toFixed(4)}°, {displayDay.meta.longitude.toFixed(4)}° ·{' '}
-                  {tz}
-                </dd>
-              </div>
-            </dl>
-            <p className="field-hint">
-              <Clock size={14} aria-hidden="true" style={{ display: 'inline', verticalAlign: 'text-bottom', marginRight: '6px' }} />
-              Calculated prayer timings are astronomical estimates and can differ by a few minutes
-              from your local mosque or regional Islamic authority timetable. Please follow your
-              local congregation when observing prayers and fasting.
-            </p>
-          </div>
-        )}
-      </section>
-
-      {!methodologyExpanded && (
-        <p className="field-hint" style={{ margin: 0 }}>
-          Calculated timings may differ slightly from local mosque or authority timetables; follow
-          your local mosque when available.
-        </p>
-      )}
+      {/* Subtle one-line method + mosque note */}
+      <p
+        className="field-hint"
+        style={{ margin: 0, textAlign: 'center', fontSize: '0.8rem' }}
+      >
+        {displayDay.meta.methodName} · {getAsrSchoolLabel(displayDay.meta.school)} · Calculated
+        estimates; follow your local mosque.
+      </p>
     </div>
   );
 }
@@ -653,27 +485,24 @@ function getFreshnessBadge(
 ): { label: string; className: string } {
   if (bundle.kind === 'older-fallback') {
     return {
-      label:
-        !isOnline || bundle.isOffline
-          ? 'Offline — older saved date'
-          : 'Cached — older saved date',
+      label: !isOnline || bundle.isOffline ? 'Offline — older date' : 'Older cached date',
       className: 'badge-warn',
     };
   }
   if (bundle.kind === 'offline-cached' || (!isOnline && bundle.kind === 'cached')) {
     return {
-      label: hasLocalOffsets ? 'Offline — saved & adjusted' : 'Offline — saved timings',
+      label: hasLocalOffsets ? 'Offline · Adjusted' : 'Offline — saved timings',
       className: 'badge-warn',
     };
   }
   if (bundle.kind === 'cached') {
     return {
-      label: hasLocalOffsets ? 'Cached & adjusted' : 'Cached timings',
+      label: hasLocalOffsets ? 'Cached · Adjusted' : 'Cached',
       className: 'badge-warn',
     };
   }
   if (hasLocalOffsets) {
-    return { label: 'Live · Locally adjusted', className: 'badge-live' };
+    return { label: 'Live · Adjusted', className: 'badge-live' };
   }
   return { label: 'Live', className: 'badge-live' };
 }

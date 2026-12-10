@@ -12,13 +12,10 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
     <section
       aria-labelledby="onboarding-title"
       className="card"
-      style={{ maxWidth: '580px', margin: 'var(--space-4) auto' }}
+      style={{ maxWidth: '520px', margin: 'var(--space-4) auto' }}
     >
       <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
         <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
-          <span className="badge badge-neutral" style={{ width: 'fit-content' }}>
-            Private · Local-first · No tracking
-          </span>
           <h1
             id="onboarding-title"
             style={{
@@ -31,9 +28,7 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
             Welcome to {APP_CONFIG.appName}
           </h1>
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-            Choose how you would like to set your location for accurate prayer timings, local
-            timezone countdowns, and Qibla bearing. Location permission is never requested
-            automatically.
+            Set your location to load prayer times and Qibla direction.
           </p>
         </div>
 
@@ -48,7 +43,7 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
             borderTop: '1px solid var(--border-subtle)',
             paddingTop: 'var(--space-4)',
             display: 'grid',
-            gap: 'var(--space-2)',
+            gap: 'var(--space-1)',
           }}
         >
           <button
@@ -58,12 +53,10 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
             onClick={() => onComplete()}
           >
             <MapPin size={16} aria-hidden="true" />
-            <span>Skip &amp; use default: {APP_CONFIG.defaultLocation.displayName}</span>
+            <span>Use default: {APP_CONFIG.defaultLocation.displayName}</span>
           </button>
-          <p className="field-hint" style={{ textAlign: 'center' }}>
-            Default location ({APP_CONFIG.defaultLocation.latitude.toFixed(4)}°,{' '}
-            {APP_CONFIG.defaultLocation.longitude.toFixed(4)}°) — not GPS detected. You can change
-            it anytime.
+          <p className="field-hint" style={{ textAlign: 'center', margin: 0 }}>
+            Default location (not GPS detected)
           </p>
         </div>
       </div>

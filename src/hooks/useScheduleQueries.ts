@@ -7,6 +7,9 @@ import {
   type DailyBundleResult,
   type MonthlyBundleResult,
 } from '../services/scheduleService';
+import { buildMonthlyCacheKey } from '../storage/cacheKeys';
+import { getCachedMonthlySchedule } from '../storage/prayerDatabase';
+import { getLocationYearMonth } from '../time/prayerTime';
 import type {
   PrayerOffsets,
   SavedLocation,
@@ -102,6 +105,33 @@ export function useTodayScheduleQuery(options: {
     queryParams.longitude,
     onResolvedTimezone,
   ]);
+
+  // Quietly warm-cache the current month in the background when Today loads live
+  // so Calendar stays snappy and offline-resilient.
+  useEffect(() => {
+    const data = query.data;
+    if (!data || data.kind !== 'live' || !data.today) {
+      return;
+    }
+    const { year, month } = getLocationYearMonth(Date.now(), data.timezone);
+    const cacheKey = buildMonthlyCacheKey(year, month, queryParams);
+    const controller = new AbortController();
+
+    void getCachedMonthlySchedule(cacheKey).then((existing) => {
+      if (controller.signal.aborted || existing) return;
+      void loadMonthlyScheduleBundle({
+        year,
+        month,
+        queryParams,
+        offsets,
+        signal: controller.signal,
+      }).catch(() => undefined);
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [query.data, queryParams, offsets, queryClient]);
 
   // Refetch explicitly when navigator comes back online
   useEffect(() => {

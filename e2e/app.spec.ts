@@ -257,16 +257,16 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     expect(geoCallsBefore).toBe(0);
 
     // Skip onboarding -> Default Barak Valley
-    await page.getByRole('button', { name: /Skip & use default/i }).click();
-    await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeVisible();
-    await expect(page.getByText(/Default location/i).first()).toBeVisible();
+    await page.getByRole('button', { name: /Use default:/i }).click();
+    await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeAttached();
+    await expect(page.getByText(/Default/i).first()).toBeVisible();
     await expect(page.getByTestId('countdown-digits')).toHaveText('01:41:00');
-    await expect(page.getByTestId('prayer-row-dhuhr')).toContainText('Active window');
-    await expect(page.getByTestId('prayer-row-asr')).toContainText('Next prayer');
+    await expect(page.getByTestId('prayer-row-dhuhr')).toContainText('Active');
+    await expect(page.getByTestId('prayer-row-asr')).toContainText('Next');
 
     // Expand Night & Tahajjud
     await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
-    await expect(page.getByText(/Final Third \(Tahajjud\)/i)).toBeVisible();
+    await expect(page.getByText(/Final Third · Most Beneficial/i)).toBeVisible();
 
     // City search via Location dialog (keyboard + explicit submit)
     await page.getByRole('button', { name: /Change location, current:/i }).click();
@@ -283,17 +283,17 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
 
     await dialog.getByRole('button', { name: /London, England, United Kingdom/i }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('heading', { name: /London, England, United Kingdom/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Change location, current: London/i })).toBeVisible();
 
     // GPS Denied then GPS Granted
     await page.getByRole('button', { name: /Change location, current:/i }).click();
     await page.evaluate(() => localStorage.setItem('__test_geo_mode', 'deny'));
     await page.getByRole('dialog').getByRole('button', { name: /Use my location/i }).click();
-    await expect(page.getByRole('alert')).toContainText(/permission was denied/i);
+    await expect(page.getByRole('alert')).toContainText(/permission denied/i);
 
     await page.evaluate(() => localStorage.setItem('__test_geo_mode', 'grant'));
     await page.getByRole('dialog').getByRole('button', { name: /Use my location/i }).click();
-    await expect(page.getByRole('heading', { name: /Tokyo, Japan/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Change location, current: Tokyo/i })).toBeVisible();
 
     // Keyboard Escape closes dialog cleanly
     await page.getByRole('button', { name: /Change location, current:/i }).click();
@@ -324,7 +324,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
-    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
     // Switch to Settings, change method -> Karachi (1), Asr -> Hanafi, Time -> 24h, Theme -> Light
@@ -336,9 +336,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(
-      page.getByText(
-        /Confirmed active in current schedule: University of Islamic Sciences, Karachi \(ID #1\), Hanafi/i,
-      ),
+      page.getByText(/Active: University of Islamic Sciences, Karachi · Hanafi/i),
     ).toBeVisible();
 
     // Reload on /settings -> confirms SPA route reload AND persisted preferences!
@@ -364,8 +362,8 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       Today: /Today's Prayer Times/i,
       Calendar: /Monthly Calendar/i,
       Qibla: /Qibla Direction/i,
-      Settings: /Settings & Methodology/i,
-      Privacy: /Privacy, Methodology & About/i,
+      Settings: /^Settings$/i,
+      Privacy: /Privacy & About/i,
     };
 
     for (const tab of ['Today', 'Calendar', 'Qibla', 'Settings', 'Privacy'] as const) {
@@ -396,7 +394,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       .getByRole('navigation', { name: /Primary navigation/i })
       .getByRole('button', { name: 'Settings' })
       .click();
-    await expect(page.getByRole('heading', { name: /Settings & Methodology/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Settings$/i })).toBeVisible();
     await page.getByRole('button', { name: 'Dark' }).click();
     await page
       .getByRole('navigation', { name: /Primary navigation/i })
@@ -422,7 +420,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page, { isOffline: () => simulatedOffline });
 
     await page.goto('./');
-    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
     // Wait for SW registration & activation on production preview
@@ -437,7 +435,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await context.setOffline(true);
     await page.reload();
 
-    await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Change location, current: Barak Valley/i })).toBeVisible();
     await expect(page.getByText(/Offline — saved timings/i).first()).toBeVisible();
 
     // Switch to an uncached method (Method 2 ISNA) while offline -> honest unavailable state
@@ -460,7 +458,7 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
-    await page.getByRole('button', { name: /Skip & use default/i }).click();
+    await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
     // Verify dialog keeps input focus across real >1.1s live clock ticks
@@ -480,8 +478,24 @@ test.describe('Salah Timings E2E & Accessibility Suite', () => {
       { width: 1440, height: 900 },
     ]) {
       await page.setViewportSize(viewport);
-      if (process.env.QA_SCREENSHOT_DIR && viewport.width === 360) {
-        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-360-dark.png` });
+      if (process.env.QA_SCREENSHOT_DIR && viewport.width === 390) {
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-today.png`, fullPage: true });
+        await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
+        await expect(page.getByText(/Final Third · Most Beneficial/i)).toBeVisible();
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-night.png`, fullPage: true });
+        await page.getByRole('button', { name: /Change location, current:/i }).click();
+        await expect(page.getByRole('dialog', { name: /Choose Location/i })).toBeVisible();
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-location.png` });
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await page.getByRole('navigation', { name: /Mobile navigation/i }).getByRole('button', { name: 'Qibla' }).click();
+        await expect(page.getByRole('heading', { name: /Qibla Direction/i })).toBeVisible();
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-qibla.png`, fullPage: true });
+        await page.getByRole('navigation', { name: /Mobile navigation/i }).getByRole('button', { name: 'Settings' }).click();
+        await expect(page.getByRole('heading', { name: /^Settings$/i })).toBeVisible();
+        await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-settings.png`, fullPage: true });
+        await page.getByRole('navigation', { name: /Mobile navigation/i }).getByRole('button', { name: 'Today' }).click();
+        await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
       }
       const metrics = await page.evaluate(() => {
         const overflow = document.documentElement.scrollWidth > window.innerWidth;

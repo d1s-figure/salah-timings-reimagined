@@ -72,7 +72,7 @@ async function fetchAladhanWithMirrors(
     const base = bases[i];
     if (!base) continue;
     const url = buildAladhanUrl(base, pathSegments, params);
-    const maxRetries = i === 0 ? Math.min(1, APP_CONFIG.api.maxRetries) : 0;
+    const maxRetries = i === 0 ? APP_CONFIG.api.maxRetries : 0;
     try {
       return await httpGetJson({
         url,

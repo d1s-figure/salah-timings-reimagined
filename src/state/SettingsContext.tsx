@@ -356,26 +356,37 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
 
-function mergeSavedLocations(existing: SavedLocation[], incoming: SavedLocation): SavedLocation[] {
-  const matchIdx = existing.findIndex(
-    (loc) =>
-      loc.id === incoming.id ||
-      (Math.abs(loc.latitude - incoming.latitude) < 0.002 &&
-        Math.abs(loc.longitude - incoming.longitude) < 0.002 &&
-        loc.name.toLowerCase() === incoming.name.toLowerCase()),
+function isSamePlace(a: SavedLocation, b: SavedLocation): boolean {
+  if (a.id === b.id) return true;
+  if (a.displayName.trim().toLowerCase() === b.displayName.trim().toLowerCase()) return true;
+  return (
+    Math.abs(a.latitude - b.latitude) < 0.02 &&
+    Math.abs(a.longitude - b.longitude) < 0.02 &&
+    a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
   );
+}
 
-  const next = [...existing];
-  const prevItem = matchIdx >= 0 ? existing[matchIdx] : undefined;
+function mergeSavedLocations(existing: SavedLocation[], incoming: SavedLocation): SavedLocation[] {
+  const deduplicated: SavedLocation[] = [];
+  for (const loc of existing) {
+    if (!deduplicated.some((seen) => isSamePlace(seen, loc))) {
+      deduplicated.push(loc);
+    }
+  }
+
+  const matchIdx = deduplicated.findIndex((loc) => isSamePlace(loc, incoming));
+  const prevItem = matchIdx >= 0 ? deduplicated[matchIdx] : undefined;
+
   if (matchIdx >= 0 && prevItem) {
-    next[matchIdx] = {
+    deduplicated[matchIdx] = {
       ...prevItem,
       ...incoming,
+      timezone: incoming.timezone ?? prevItem.timezone,
       isFavorite: prevItem.isFavorite ?? incoming.isFavorite,
     };
   } else {
-    next.unshift(incoming);
+    deduplicated.unshift(incoming);
   }
 
-  return next.slice(0, 20);
+  return deduplicated.slice(0, 20);
 }

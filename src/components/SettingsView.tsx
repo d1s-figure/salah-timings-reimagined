@@ -2,7 +2,6 @@ import { useId, useState } from 'react';
 import {
   Bell,
   Download,
-  MapPin,
   RotateCcw,
   Smartphone,
   Trash2,
@@ -12,7 +11,6 @@ import {
   CALCULATION_METHODS,
   HIGH_LATITUDE_OPTIONS,
   SHAFAQ_OPTIONS,
-  getAsrSchoolLabel,
 } from '../domain/methods';
 import {
   OBLIGATORY_PRAYER_NAMES,
@@ -80,7 +78,6 @@ interface SettingsViewProps {
   bundle: DailyBundleResult | undefined;
   isFetching: boolean;
   pwa: PwaStatus;
-  onOpenLocationDialog: () => void;
   onOpenPrivacy: () => void;
 }
 
@@ -88,7 +85,6 @@ export function SettingsView({
   bundle,
   isFetching,
   pwa,
-  onOpenLocationDialog,
   onOpenPrivacy,
 }: SettingsViewProps) {
   const {
@@ -134,10 +130,7 @@ export function SettingsView({
         const perm = await Notification.requestPermission();
         setNotificationPermission(perm);
         if (perm === 'denied') {
-          showToast(
-            'Browser notifications were denied; in-app visual/audio reminders remain available while the app is open.',
-            'warn',
-          );
+          showToast('Notifications blocked; in-app alerts still work while open.', 'warn');
         }
       } catch {
         // Continue with in-app toast reminders
@@ -149,59 +142,31 @@ export function SettingsView({
     setReminders((prev) => ({ ...prev, enabled: true }));
   };
 
-  return (
-    <div style={{ display: 'grid', gap: 'var(--space-5)' }}>
-      <header>
-        <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.7rem' }}>
-          Settings &amp; Methodology
-        </h1>
-        <p className="field-hint" style={{ marginTop: '4px' }}>
-          All preferences are validated and stored strictly on your device.
-        </p>
-      </header>
+  const showInstallSection = pwa.canInstallPrompt || (pwa.isIosSafari && !pwa.isStandalone);
 
-      {/* Location Summary */}
-      <section className="card" aria-labelledby="settings-location-heading">
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-          }}
-        >
-          <div>
-            <h2 id="settings-location-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-              Active Location
-            </h2>
-            <p className="field-hint" style={{ marginTop: '4px' }}>
-              <strong>{settings.location.displayName}</strong> ·{' '}
-              {settings.location.latitude.toFixed(4)}°, {settings.location.longitude.toFixed(4)}°
-              {settings.location.timezone ? ` · ${settings.location.timezone}` : ''}
-            </p>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onOpenLocationDialog}>
-            <MapPin size={16} aria-hidden="true" />
-            <span>Manage locations</span>
-          </button>
-        </div>
-      </section>
+  return (
+    <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+      <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.7rem' }}>
+        Settings
+      </h1>
 
       {/* Calculation Method & Juristic Rules */}
       <section className="card" aria-labelledby="settings-calc-heading">
         <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
           <div>
-            <h2 id="settings-calc-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-              Prayer Calculation Methodology
+            <h2 id="settings-calc-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+              Calculation
             </h2>
-            <p className="field-hint" style={{ marginTop: '4px' }}>
-              {isFetching
-                ? 'Confirming updated calculation settings with provider…'
-                : confirmedMeta
-                  ? `Confirmed active in current schedule: ${confirmedMeta.methodName} (ID #${confirmedMeta.methodId}), ${getAsrSchoolLabel(confirmedMeta.school)}.`
-                  : 'Provider confirmation will appear once timings are loaded.'}
-            </p>
+            {isFetching ? (
+              <p className="field-hint" style={{ marginTop: '4px' }}>
+                Updating…
+              </p>
+            ) : confirmedMeta ? (
+              <p className="field-hint" style={{ marginTop: '4px' }}>
+                Active: {confirmedMeta.methodName} ·{' '}
+                {confirmedMeta.school === 'HANAFI' ? 'Hanafi' : 'Standard'}
+              </p>
+            ) : null}
           </div>
 
           <div className="field-group">
@@ -219,22 +184,19 @@ export function SettingsView({
                 );
               }}
             >
-              <option value="auto">Automatic (Provider regional default)</option>
+              <option value="auto">Automatic (Regional Default)</option>
               {CALCULATION_METHODS.map((m) => (
                 <option key={m.id} value={String(m.id)}>
-                  {m.name} (ID {m.id})
+                  {m.name}
                 </option>
               ))}
             </select>
-            <p className="field-hint">
-              Automatic omits the method parameter so the provider selects its regional authority.
-            </p>
           </div>
 
           {settings.calculationMethod === 15 && (
             <div className="field-group">
               <label htmlFor={shafaqSelectId} className="field-label">
-                Shafaq (Moonsighting Committee Twilight)
+                Shafaq
               </label>
               <select
                 id={shafaqSelectId}
@@ -244,7 +206,7 @@ export function SettingsView({
               >
                 {SHAFAQ_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {opt.label} — {opt.detail}
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -252,7 +214,7 @@ export function SettingsView({
           )}
 
           <div className="field-group">
-            <span className="field-label">Asr Juristic School</span>
+            <span className="field-label">Asr School</span>
             <div className="segmented" role="group" aria-label="Asr juristic school">
               {ASR_SCHOOLS.map((school) => (
                 <button
@@ -262,7 +224,7 @@ export function SettingsView({
                   aria-pressed={settings.asrSchool === school.id}
                   onClick={() => setAsrSchool(school.id)}
                 >
-                  {school.label}
+                  {school.id === 0 ? 'Standard' : 'Hanafi'}
                 </button>
               ))}
             </div>
@@ -285,7 +247,7 @@ export function SettingsView({
             >
               {HIGH_LATITUDE_OPTIONS.map((opt) => (
                 <option key={String(opt.id)} value={String(opt.id)}>
-                  {opt.label} — {opt.detail}
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -293,7 +255,7 @@ export function SettingsView({
 
           <div className="field-group">
             <label htmlFor={hijriSelectId} className="field-label">
-              Hijri Date Display Adjustment
+              Hijri Date Adjustment
             </label>
             <select
               id={hijriSelectId}
@@ -301,16 +263,12 @@ export function SettingsView({
               value={String(settings.hijriOffsetDays)}
               onChange={(e) => setHijriOffsetDays(Number(e.target.value))}
             >
-              <option value="-2">-2 days (Mathematical)</option>
-              <option value="-1">-1 day (Mathematical)</option>
-              <option value="0">0 days (Default HJCoSA)</option>
-              <option value="1">+1 day (Mathematical)</option>
-              <option value="2">+2 days (Mathematical)</option>
+              <option value="-2">-2 days</option>
+              <option value="-1">-1 day</option>
+              <option value="0">0 days (Default)</option>
+              <option value="1">+1 day</option>
+              <option value="2">+2 days</option>
             </select>
-            <p className="field-hint">
-              Non-zero adjustments request the provider’s mathematical Hijri offset to align with
-              local moon sighting announcements.
-            </p>
           </div>
         </div>
       </section>
@@ -318,8 +276,8 @@ export function SettingsView({
       {/* Display & Appearance */}
       <section className="card" aria-labelledby="settings-display-heading">
         <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
-          <h2 id="settings-display-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-            Display &amp; Appearance
+          <h2 id="settings-display-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+            Display
           </h2>
 
           <div className="field-group">
@@ -331,7 +289,7 @@ export function SettingsView({
                 aria-pressed={settings.timeFormat === '12h'}
                 onClick={() => setTimeFormat('12h')}
               >
-                12-hour (AM / PM)
+                12-hour
               </button>
               <button
                 type="button"
@@ -367,9 +325,6 @@ export function SettingsView({
                 );
               })}
             </div>
-            <p className="field-hint">
-              Animations automatically respect your operating system’s reduced-motion setting.
-            </p>
           </div>
         </div>
       </section>
@@ -387,32 +342,33 @@ export function SettingsView({
             }}
           >
             <div>
-              <h2 id="settings-offsets-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-                Local Mosque Minute Adjustments
+              <h2 id="settings-offsets-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+                Mosque Minute Offsets
               </h2>
-              <p className="field-hint" style={{ marginTop: '4px' }}>
-                Fine-tune individual times (-60 to +60 min). Applied consistently to Today,
-                countdowns, Night &amp; Tahajjud, Calendar, and exports.
+              <p className="field-hint" style={{ marginTop: '2px' }}>
+                Minutes (-60 to +60)
               </p>
             </div>
             {hasAnyPrayerOffset(settings.prayerOffsets) && (
               <button type="button" className="btn btn-secondary" onClick={resetPrayerOffsets}>
                 <RotateCcw size={15} aria-hidden="true" />
-                <span>Reset offsets</span>
+                <span>Reset</span>
               </button>
             )}
           </div>
 
-          {bundle?.kind === 'error' && hasAnyPrayerOffset(settings.prayerOffsets) && bundle.refreshErrorMessage && (
-            <p role="alert" className="status-banner status-banner-error" style={{ margin: 0 }}>
-              {bundle.refreshErrorMessage}
-            </p>
-          )}
+          {bundle?.kind === 'error' &&
+            hasAnyPrayerOffset(settings.prayerOffsets) &&
+            bundle.refreshErrorMessage && (
+              <p role="alert" className="status-banner status-banner-error" style={{ margin: 0 }}>
+                {bundle.refreshErrorMessage}
+              </p>
+            )}
 
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
               gap: 'var(--space-3)',
             }}
           >
@@ -421,7 +377,7 @@ export function SettingsView({
               return (
                 <div key={prayer} className="field-group">
                   <label htmlFor={offsetId} className="field-label">
-                    {prayer} (min)
+                    {prayer}
                   </label>
                   <OffsetNumberInput
                     id={offsetId}
@@ -436,43 +392,40 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* In-App Reminders (Truthful PWA scope) */}
+      {/* In-App Reminders */}
       <section className="card" aria-labelledby="settings-reminders-heading">
-        <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Bell size={19} aria-hidden="true" />
-            <h2 id="settings-reminders-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
+            <Bell size={18} aria-hidden="true" />
+            <h2 id="settings-reminders-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
               In-App Reminders
             </h2>
           </div>
 
           <p className="field-hint" style={{ margin: 0 }}>
-            <strong>Platform honesty:</strong> As a web app, reminders run only while Salah Timings
-            is open and active in your browser. Standard web apps cannot guarantee exact OS alarms
-            after the app is closed.
+            Triggers only while the app is open; web apps cannot run alarms when closed.
           </p>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
             <button
               type="button"
               className={`btn ${settings.reminders.enabled ? 'btn-primary' : 'btn-secondary'}`}
               aria-pressed={settings.reminders.enabled}
               onClick={() => void handleToggleReminders(!settings.reminders.enabled)}
             >
-              {settings.reminders.enabled ? 'In-app reminders enabled' : 'Enable in-app reminders'}
+              {settings.reminders.enabled ? 'Reminders enabled' : 'Enable reminders'}
             </button>
 
             <span className="badge badge-neutral">
-              Browser notification permission:{' '}
-              {notificationSupported ? notificationPermission : 'unsupported'}
+              Notifications: {notificationSupported ? notificationPermission : 'unsupported'}
             </span>
           </div>
 
           {settings.reminders.enabled && (
-            <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-              <div className="field-group" style={{ maxWidth: '280px' }}>
+            <div style={{ display: 'grid', gap: 'var(--space-3)', paddingTop: 'var(--space-2)' }}>
+              <div className="field-group" style={{ maxWidth: '240px' }}>
                 <label htmlFor={leadSelectId} className="field-label">
-                  Remind me
+                  Timing
                 </label>
                 <select
                   id={leadSelectId}
@@ -505,7 +458,7 @@ export function SettingsView({
                     setReminders((prev) => ({ ...prev, soundEnabled: e.target.checked }))
                   }
                 />
-                <span>Play gentle tone chime when reminder triggers</span>
+                <span>Play chime</span>
               </label>
 
               <fieldset
@@ -517,7 +470,7 @@ export function SettingsView({
                 }}
               >
                 <legend className="field-label" style={{ padding: '0 6px' }}>
-                  Prayers to remind
+                  Prayers
                 </legend>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                   {OBLIGATORY_PRAYER_NAMES.map((prayer) => (
@@ -551,23 +504,18 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* PWA Installation Guidance */}
-      <section className="card" aria-labelledby="settings-install-heading">
-        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Smartphone size={19} aria-hidden="true" />
-            <h2 id="settings-install-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-              Install as Offline App (PWA)
-            </h2>
-          </div>
+      {/* Install App (only shown when native prompt or iOS Safari is available) */}
+      {showInstallSection && (
+        <section className="card" aria-labelledby="settings-install-heading">
+          <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Smartphone size={18} aria-hidden="true" />
+              <h2 id="settings-install-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+                Install App
+              </h2>
+            </div>
 
-          {pwa.isStandalone ? (
-            <p className="field-hint" style={{ margin: 0 }}>
-              Salah Timings is currently running in installed standalone mode. Previously loaded
-              timings work offline.
-            </p>
-          ) : pwa.canInstallPrompt ? (
-            <div>
+            {pwa.canInstallPrompt ? (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -576,25 +524,19 @@ export function SettingsView({
                 <Download size={16} aria-hidden="true" />
                 <span>Install Salah Timings</span>
               </button>
-            </div>
-          ) : pwa.isIosSafari ? (
-            <p className="field-hint" style={{ margin: 0 }}>
-              <strong>On iPhone / iPad Safari:</strong> Tap the <strong>Share</strong> icon in the
-              Safari toolbar, then choose <strong>Add to Home Screen</strong>. (iOS Safari does not
-              support Android-style automatic install prompts.)
-            </p>
-          ) : (
-            <p className="field-hint" style={{ margin: 0 }}>
-              Install prompt is managed by your browser when supported (e.g., use your browser’s
-              menu → <strong>Install app</strong> / <strong>Add to Home Screen</strong>).
-            </p>
-          )}
-        </div>
-      </section>
+            ) : (
+              <p className="field-hint" style={{ margin: 0 }}>
+                On iPhone/iPad Safari: tap <strong>Share</strong> →{' '}
+                <strong>Add to Home Screen</strong>.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
 
-      {/* Cache & Local Data Controls */}
+      {/* Local Data & Privacy */}
       <section className="card" aria-labelledby="settings-data-heading">
-        <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
           <div
             style={{
               display: 'flex',
@@ -604,14 +546,9 @@ export function SettingsView({
               gap: 'var(--space-2)',
             }}
           >
-            <div>
-              <h2 id="settings-data-heading" style={{ margin: 0, fontSize: '1.15rem' }}>
-                Local Data &amp; Cache Management
-              </h2>
-              <p className="field-hint" style={{ marginTop: '4px' }}>
-                Clear cached schedules without losing your saved cities, or reset everything.
-              </p>
-            </div>
+            <h2 id="settings-data-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
+              Data &amp; Privacy
+            </h2>
             <button type="button" className="btn btn-ghost" onClick={onOpenPrivacy}>
               Privacy &amp; About
             </button>
@@ -625,11 +562,10 @@ export function SettingsView({
                 onClick={() => setConfirmClearCache(true)}
               >
                 <Trash2 size={15} aria-hidden="true" />
-                <span>Clear cached schedules</span>
+                <span>Clear cache</span>
               </button>
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-                <span className="field-hint">Clear cached timings?</span>
                 <button
                   type="button"
                   className="btn btn-danger"
@@ -638,7 +574,7 @@ export function SettingsView({
                     setConfirmClearCache(false);
                   }}
                 >
-                  Confirm clear cache
+                  Confirm clear
                 </button>
                 <button
                   type="button"
@@ -657,11 +593,10 @@ export function SettingsView({
                 onClick={() => setConfirmResetAll(true)}
               >
                 <RotateCcw size={15} aria-hidden="true" />
-                <span>Reset all settings &amp; data</span>
+                <span>Reset all</span>
               </button>
             ) : (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-                <span className="field-hint">Reset everything to defaults?</span>
                 <button
                   type="button"
                   className="btn btn-danger"
@@ -670,7 +605,7 @@ export function SettingsView({
                     setConfirmResetAll(false);
                   }}
                 >
-                  Confirm full reset
+                  Confirm reset
                 </button>
                 <button
                   type="button"

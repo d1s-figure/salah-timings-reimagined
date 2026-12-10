@@ -158,25 +158,19 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
               display: 'flex',
               flexWrap: 'wrap',
               gap: 'var(--space-2)',
-              justifyContent: 'space-between',
+              justifyContent: 'flex-end',
               alignItems: 'center',
               marginBottom: 'var(--space-4)',
             }}
           >
-            <span className="field-hint">
-              Select any date to inspect its full details. Selecting a date shows that day’s
-              timetable without a live countdown.
-            </span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-              <button type="button" className="btn btn-secondary" onClick={handleExportCsv}>
-                <Download size={15} aria-hidden="true" />
-                <span>Export CSV</span>
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={handleExportIcs}>
-                <Download size={15} aria-hidden="true" />
-                <span>Export ICS</span>
-              </button>
-            </div>
+            <button type="button" className="btn btn-secondary" onClick={handleExportCsv}>
+              <Download size={15} aria-hidden="true" />
+              <span>Export CSV</span>
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={handleExportIcs}>
+              <Download size={15} aria-hidden="true" />
+              <span>Export ICS</span>
+            </button>
           </div>
         )}
 

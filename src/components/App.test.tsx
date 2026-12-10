@@ -96,12 +96,12 @@ describe('Salah Timings UI integration & security checks', () => {
     expect(screen.getByRole('heading', { name: /Welcome to Salah Timings/i })).toBeInTheDocument();
     expect(geoSpy).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /Skip & use default/i }));
+    await user.click(screen.getByRole('button', { name: /Use default:/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Default location/i)).toBeInTheDocument();
+    expect(screen.getByText(/Default/i)).toBeInTheDocument();
     expect(screen.getByText(/Made with ❤️ by Gulshan/i)).toBeInTheDocument();
   });
 
@@ -140,7 +140,7 @@ describe('Salah Timings UI integration & security checks', () => {
     const user = userEvent.setup();
     renderApp();
 
-    await user.click(screen.getByRole('button', { name: /Skip & use default/i }));
+    await user.click(screen.getByRole('button', { name: /Use default:/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Today's Prayer Times/i })).toBeInTheDocument();
     });

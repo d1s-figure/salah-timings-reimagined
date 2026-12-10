@@ -25,7 +25,6 @@ export function LocationManager({
   const { settings, toggleFavoriteLocation, removeSavedLocation, showToast } = useSettings();
 
   const searchInputId = useId();
-  const searchHintId = useId();
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -50,7 +49,7 @@ export function LocationManager({
     e.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) {
-      setSearchError('Enter a city, town, or area name to search.');
+      setSearchError('Enter a city or town name to search.');
       return;
     }
 
@@ -82,7 +81,7 @@ export function LocationManager({
       setSearchError(
         err instanceof ApiError
           ? err.userMessage
-          : 'Unable to search for cities right now. You can use GPS or a saved location.',
+          : 'Unable to search cities right now.',
       );
     } finally {
       if (searchAbortRef.current === controller) {
@@ -142,10 +141,7 @@ export function LocationManager({
 
           setGeoState({ status: 'idle' });
           if (resolved.reverseFailed) {
-            showToast(
-              'GPS coordinates captured. Place name lookup was unavailable, so coordinates are shown directly.',
-              'warn',
-            );
+            showToast('GPS coordinates captured; place lookup unavailable.', 'warn');
           }
           onLocationSelected(gpsLocation);
         })();
@@ -154,13 +150,11 @@ export function LocationManager({
         if (controller.signal.aborted) return;
         let message = 'Unable to determine your location.';
         if (err.code === err.PERMISSION_DENIED) {
-          message =
-            'Location permission was denied. You can allow access in browser settings or search for a city below.';
+          message = 'Location permission denied. Allow access in browser settings or search below.';
         } else if (err.code === err.POSITION_UNAVAILABLE) {
-          message =
-            'Location information is currently unavailable on this device. Please search for a city instead.';
+          message = 'Location unavailable on this device. Search for a city below.';
         } else if (err.code === err.TIMEOUT) {
-          message = 'Location request timed out. Please try again or search for a city.';
+          message = 'Location request timed out. Try again or search below.';
         }
         setGeoState({ status: 'error', message });
       },
@@ -174,7 +168,6 @@ export function LocationManager({
 
   return (
     <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
-      {/* GPS Action */}
       <div>
         <button
           type="button"
@@ -197,7 +190,6 @@ export function LocationManager({
         )}
       </div>
 
-      {/* Explicit-submit City Search */}
       <form onSubmit={(e) => void handleSearchSubmit(e)} className="field-group" noValidate>
         <label htmlFor={searchInputId} className="field-label">
           Search for a city or town
@@ -210,7 +202,6 @@ export function LocationManager({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="e.g., Silchar, London, Kuala Lumpur"
-            aria-describedby={searchHintId}
             autoComplete="off"
           />
           <button type="submit" className="btn btn-secondary" disabled={searching}>
@@ -218,9 +209,6 @@ export function LocationManager({
             <span>{searching ? 'Searching…' : 'Search'}</span>
           </button>
         </div>
-        <p id={searchHintId} className="field-hint">
-          Press Search or Enter to look up coordinates. Queries are cached locally to minimize requests.
-        </p>
       </form>
 
       {searchError && (
@@ -231,14 +219,14 @@ export function LocationManager({
 
       {hasSearched && !searching && !searchError && results.length === 0 && (
         <p className="field-hint" role="status">
-          No matching places were found for “{submittedQuery}”. Try adding a region or country name.
+          No places found for “{submittedQuery}”.
         </p>
       )}
 
       {results.length > 0 && (
         <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
           <p className="field-label" style={{ margin: 0 }}>
-            Search results
+            Results
           </p>
           <ul
             style={{
@@ -287,9 +275,9 @@ export function LocationManager({
       )}
 
       {showSavedList && settings.savedLocations.length > 0 && !compact && (
-        <div style={{ display: 'grid', gap: 'var(--space-2)', paddingTop: 'var(--space-2)' }}>
+        <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
           <p className="field-label" style={{ margin: 0 }}>
-            Saved &amp; recent locations
+            Saved locations
           </p>
           <ul
             style={{
@@ -329,10 +317,10 @@ export function LocationManager({
                     </span>
                     <span className="prayer-row-note">
                       {loc.source === 'default'
-                        ? 'Default location'
+                        ? 'Default'
                         : loc.source === 'gps'
-                          ? 'GPS coordinates'
-                          : 'City search'}
+                          ? 'GPS'
+                          : 'Saved'}
                       {loc.timezone ? ` · ${loc.timezone}` : ''}
                     </span>
                   </button>
