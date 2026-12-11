@@ -3,6 +3,7 @@ import {
   buildDailyCacheKey,
   buildGeocodeReverseKey,
   buildMonthlyCacheKey,
+  buildSettingsSignature,
 } from './cacheKeys';
 import {
   SETTINGS_STORAGE_KEY,
@@ -12,8 +13,10 @@ import {
   saveSettings,
 } from './settingsStorage';
 import {
+  findLatestMatchingDailyFallback,
   getCachedDailySchedule,
   putCachedDailySchedule,
+  putCachedMonthlySchedule,
 } from './prayerDatabase';
 import type { RawPrayerDay, ScheduleQueryParams } from '../domain/types';
 
@@ -152,5 +155,25 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
 
     const corruptResult = await getCachedDailySchedule('corrupt-key');
     expect(corruptResult).toBeNull();
+  });
+
+  it('prefers closest date over newer fetch time and falls back to nearest future date cleanly', async () => {
+    const prefix = `day|${baseParams.latitude.toFixed(4)},${baseParams.longitude.toFixed(4)}|`;
+    const suffix = `|${buildSettingsSignature(baseParams)}`;
+
+    const decDays = Array.from({ length: 31 }, (_, i) =>
+      sampleRawDay(`2026-12-${String(i + 1).padStart(2, '0')}`),
+    );
+    const novDays = Array.from({ length: 30 }, (_, i) =>
+      sampleRawDay(`2026-11-${String(i + 1).padStart(2, '0')}`),
+    );
+    await putCachedMonthlySchedule(buildMonthlyCacheKey(2026, 12, baseParams), decDays, 1000);
+    await putCachedMonthlySchedule(buildMonthlyCacheKey(2026, 11, baseParams), novDays, 2000);
+
+    const pastBest = await findLatestMatchingDailyFallback(prefix, suffix, '2027-01-05');
+    expect(pastBest?.data.dateKey).toBe('2026-12-31');
+
+    const futureBest = await findLatestMatchingDailyFallback(prefix, suffix, '2026-10-15');
+    expect(futureBest?.data.dateKey).toBe('2026-11-01');
   });
 });

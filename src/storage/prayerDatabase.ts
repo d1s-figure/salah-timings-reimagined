@@ -350,49 +350,125 @@ export async function putCachedDailySchedule(
 }
 
 /**
- * Finds the most recently cached daily schedule for the exact coordinates & calculation settings
- * when today's exact key isn't available offline, so the UI can honestly label the older date.
+ * Finds the most useful recently cached daily schedule for the exact coordinates & calculation settings
+ * across both daily and monthly caches when today's exact key is unavailable (API outage or offline).
  */
 export async function findLatestMatchingDailyFallback(
   prefixWithoutDate: string,
   exactParamsSuffix: string,
+  preferredMaxDateKey?: string,
 ): Promise<CachedPayload<RawPrayerDay> | null> {
-  const matches = (key: string) =>
+  const matchesDaily = (key: string) =>
     key.startsWith(prefixWithoutDate) && key.endsWith(exactParamsSuffix);
+
+  const coordPart = prefixWithoutDate.replace(/^day\|/, '');
+  const monthlyPrefix = `month|${coordPart}`;
+  const matchesMonthly = (key: string) =>
+    key.startsWith(monthlyPrefix) && key.endsWith(exactParamsSuffix);
+
+  const candidateMap = new Map<string, CachedPayload<RawPrayerDay>>();
+  const addCandidate = (rec: CachedPayload<RawPrayerDay>) => {
+    const dedupeKey = `${rec.data.dateKey}|${rec.key}`;
+    const existing = candidateMap.get(dedupeKey);
+    if (!existing || rec.fetchedAtMs > existing.fetchedAtMs) {
+      candidateMap.set(dedupeKey, rec);
+    }
+  };
+
+  const collectFromMemory = () => {
+    for (const rec of memoryFallback.daily.values()) {
+      if (matchesDaily(rec.key)) {
+        addCandidate(rec);
+      }
+    }
+    for (const rec of memoryFallback.monthly.values()) {
+      if (matchesMonthly(rec.key)) {
+        for (const day of rec.data) {
+          addCandidate({
+            key: `${prefixWithoutDate}${day.dateKey}${exactParamsSuffix}`,
+            fetchedAtMs: rec.fetchedAtMs,
+            data: day,
+          });
+        }
+      }
+    }
+  };
+
+  collectFromMemory();
 
   const db = await openPrayerDb();
   if (db) {
     try {
-      const all = await new Promise<unknown[]>((resolve) => {
-        const tx = db.transaction(STORE_DAILY, 'readonly');
-        const req = tx.objectStore(STORE_DAILY).getAll();
-        req.onsuccess = () => {
-          resolve(Array.isArray(req.result) ? req.result : []);
-        };
-        req.onerror = () => {
-          resolve([]);
-        };
-      });
+      const readAll = (storeName: string) =>
+        new Promise<unknown[]>((resolve) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => {
+            resolve(Array.isArray(req.result) ? req.result : []);
+          };
+          req.onerror = () => {
+            resolve([]);
+          };
+        });
 
-      const validMatches: CachedPayload<RawPrayerDay>[] = [];
-      for (const item of all) {
+      const [dailyAll, monthlyAll] = await Promise.all([
+        readAll(STORE_DAILY),
+        readAll(STORE_MONTHLY),
+      ]);
+
+      for (const item of dailyAll) {
         const parsed = DailyCacheRecordSchema.safeParse(item);
-        if (parsed.success && matches(parsed.data.key)) {
-          validMatches.push(parsed.data);
+        if (parsed.success && matchesDaily(parsed.data.key)) {
+          addCandidate(parsed.data);
         }
       }
-      if (validMatches.length > 0) {
-        validMatches.sort((a, b) => b.fetchedAtMs - a.fetchedAtMs);
-        return validMatches[0] ?? null;
+
+      for (const item of monthlyAll) {
+        const parsed = MonthlyCacheRecordSchema.safeParse(item);
+        if (parsed.success && matchesMonthly(parsed.data.key)) {
+          for (const day of parsed.data.data) {
+            addCandidate({
+              key: `${prefixWithoutDate}${day.dateKey}${exactParamsSuffix}`,
+              fetchedAtMs: parsed.data.fetchedAtMs,
+              data: day,
+            });
+          }
+        }
       }
     } catch {
-      // Fall through to memory fallback
+      // Preserve memoryFallback candidates already collected
     }
   }
 
-  const memMatches = Array.from(memoryFallback.daily.values()).filter((r) => matches(r.key));
-  memMatches.sort((a, b) => b.fetchedAtMs - a.fetchedAtMs);
-  return memMatches[0] ?? null;
+  const candidates = Array.from(candidateMap.values());
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  candidates.sort((a, b) => {
+    if (preferredMaxDateKey) {
+      const aNotFuture = a.data.dateKey <= preferredMaxDateKey ? 0 : 1;
+      const bNotFuture = b.data.dateKey <= preferredMaxDateKey ? 0 : 1;
+      if (aNotFuture !== bNotFuture) return aNotFuture - bNotFuture;
+
+      if (aNotFuture === 0) {
+        const dateOrder = b.data.dateKey.localeCompare(a.data.dateKey);
+        if (dateOrder !== 0) return dateOrder;
+        return b.fetchedAtMs - a.fetchedAtMs;
+      }
+
+      const futureOrder = a.data.dateKey.localeCompare(b.data.dateKey);
+      if (futureOrder !== 0) return futureOrder;
+      return b.fetchedAtMs - a.fetchedAtMs;
+    }
+
+    if (b.fetchedAtMs !== a.fetchedAtMs) {
+      return b.fetchedAtMs - a.fetchedAtMs;
+    }
+    return b.data.dateKey.localeCompare(a.data.dateKey);
+  });
+
+  return candidates[0] ?? null;
 }
 
 export async function getCachedMonthlySchedule(

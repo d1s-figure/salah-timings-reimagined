@@ -34,7 +34,9 @@ function makeAladhanPayload(
 ) {
   const tz = opts.timezone ?? 'Asia/Kolkata';
   const off = opts.offset ?? '+05:30';
-  const [y, m, d] = dateKey.split('-');
+  const y = dateKey.slice(0, 4);
+  const m = dateKey.slice(5, 7);
+  const d = dateKey.slice(8, 10);
   return {
     code: 200,
     status: 'OK',
@@ -123,29 +125,35 @@ describe('API client, error categorization, retries, cache fallback & race safet
   });
 
   it('categorizes non-200 HTTP, provider errors, invalid JSON, wrong content-type, and missing fields', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ code: 400, status: 'BAD_REQUEST', data: 'Invalid coords' }, 400),
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({ code: 400, status: 'BAD_REQUEST', data: 'Invalid coords' }, 400),
+      ),
     );
     await expect(
       fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams),
     ).rejects.toMatchObject({ category: 'http', status: 400 });
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ code: 400, status: 'BAD_REQUEST', data: 'Bad input' }, 200),
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({ code: 400, status: 'BAD_REQUEST', data: 'Bad input' }, 200),
+      ),
     );
     await expect(
       fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams),
     ).rejects.toMatchObject({ category: 'provider' });
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse('<html>down</html>', 200, 'text/html'),
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(jsonResponse('<html>down</html>', 200, 'text/html')),
     );
     await expect(
       fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams),
     ).rejects.toMatchObject({ category: 'content_type' });
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse('{not-json', 200, 'application/json'),
+    fetchSpy.mockImplementation(() =>
+      Promise.resolve(jsonResponse('{not-json', 200, 'application/json')),
     );
     await expect(
       fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams),
@@ -153,7 +161,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
 
     const incomplete = makeAladhanPayload('2026-12-10');
     delete (incomplete.data.timings as Record<string, unknown>).Isha;
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse(incomplete, 200));
+    fetchSpy.mockImplementation(() => Promise.resolve(jsonResponse(incomplete, 200)));
     await expect(
       fetchDailyPrayerSchedule('2026-12-10', defaultQueryParams),
     ).rejects.toMatchObject({ category: 'schema' });
@@ -303,6 +311,31 @@ describe('API client, error categorization, retries, cache fallback & race safet
     expect(uncachedMethod.kind).toBe('error');
     expect(uncachedMethod.today).toBeNull();
     expect(uncachedMethod.olderFallbackDay).toBeNull();
+  });
+
+  it('recovers older saved timings from monthly cache when primary and all mirrors return 503', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const { buildMonthlyCacheKey } = await import('../storage/cacheKeys');
+    const { putCachedMonthlySchedule } = await import('../storage/prayerDatabase');
+    const isnaParams = { ...defaultQueryParams, calculationMethod: 2 as const };
+    const { mapAladhanDayToRawPrayerDay } = await import('../api/aladhanSchemas');
+    const decDays = Array.from({ length: 31 }, (_, idx) => {
+      const dd = String(idx + 1).padStart(2, '0');
+      return mapAladhanDayToRawPrayerDay(
+        makeAladhanPayload(`2026-12-${dd}`, { methodId: 2 }).data,
+      );
+    });
+    await putCachedMonthlySchedule(buildMonthlyCacheKey(2026, 12, isnaParams), decDays);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'down' }, 503));
+    const monthlyOlderFallback = await loadTodayScheduleBundle({
+      location: defaultLocation,
+      queryParams: isnaParams,
+      offsets: DEFAULT_PRAYER_OFFSETS,
+      nowMs: Date.parse('2027-01-02T10:00:00+05:30'),
+    });
+    expect(monthlyOlderFallback.kind).toBe('older-fallback');
+    expect(monthlyOlderFallback.olderFallbackDay?.dateKey).toBe('2026-12-31');
   });
 
   it('prevents an older slow request from overwriting a newer aborted request', async () => {

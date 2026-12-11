@@ -22,6 +22,7 @@ import {
   formatReadableDateInZone,
   formatTimeInZone,
   formatTimeWithSecondsInZone,
+  getLocationDateKey,
 } from '../time/prayerTime';
 
 interface TodayViewProps {
@@ -70,7 +71,8 @@ export function TodayView({
   const displayDay = activeDay ?? fallbackDay;
 
   if (!bundle || !displayDay) {
-    const offlineState = !isOnline || bundle?.isOffline;
+    const isOffsetErrorOnCached = bundle?.fetchedAtMs != null && Boolean(bundle.refreshErrorMessage);
+    const offlineState = !isOffsetErrorOnCached && (!isOnline || bundle?.isOffline);
     return (
       <section aria-label="Prayer schedule unavailable" className="card">
         <div style={{ display: 'grid', gap: 'var(--space-4)', maxWidth: '540px' }}>
@@ -81,13 +83,19 @@ export function TodayView({
               <AlertTriangle size={22} aria-hidden="true" />
             )}
             <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>
-              {offlineState ? 'Offline — no saved timings' : 'Timings unavailable'}
+              {isOffsetErrorOnCached
+                ? 'Invalid local offsets'
+                : offlineState
+                  ? 'Offline — no saved timings'
+                  : 'Timings unavailable'}
             </h1>
           </div>
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-            {offlineState
-              ? `No saved schedule on this device for ${settings.location.displayName}.`
-              : bundle?.refreshErrorMessage ?? 'Could not load prayer timings right now.'}
+            {isOffsetErrorOnCached
+              ? bundle.refreshErrorMessage
+              : offlineState
+                ? `No saved schedule on this device for ${settings.location.displayName}.`
+                : bundle?.refreshErrorMessage ?? 'Could not load prayer timings right now.'}
           </p>
           <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
             {getMethodLabel(settings.calculationMethod)} · {getAsrSchoolLabel(settings.asrSchool)}
@@ -118,7 +126,9 @@ export function TodayView({
   const locationClock = formatTimeWithSecondsInZone(nowMs, tz, settings.timeFormat);
   const hijriLine = `${displayDay.hijri.day} ${displayDay.hijri.monthEn} ${displayDay.hijri.year} ${displayDay.hijri.designationAbbreviated}`;
 
-  const status = activeDay ? resolvePrayerState(activeDay, bundle.tomorrow, nowMs) : null;
+  const status = activeDay
+    ? resolvePrayerState(activeDay, bundle.tomorrow, nowMs, bundle.yesterday)
+    : null;
   const countdown =
     status && status.remainingMs !== null ? formatCountdown(status.remainingMs) : null;
 
@@ -131,7 +141,7 @@ export function TodayView({
       })
     : null;
 
-  const freshnessBadge = getFreshnessBadge(bundle, displayDay.hasLocalOffsets, isOnline);
+  const freshnessBadge = getFreshnessBadge(displayDay.hasLocalOffsets);
 
   const regionParts = [settings.location.region, settings.location.country].filter(Boolean);
   const regionWithDefault =
@@ -162,18 +172,38 @@ export function TodayView({
         : night.nightStartMs
       : undefined;
 
+  const isOfflineState = !isOnline || bundle.isOffline || bundle.kind === 'offline-cached';
+  const showStatusBanner =
+    isOlderFallbackOnly || isOfflineState || Boolean(bundle.refreshErrorMessage);
+
+  const formatSavedMoment = (ms: number): string => {
+    const timePart = formatTimeInZone(ms, tz, settings.timeFormat);
+    const cachedDateKey = getLocationDateKey(ms, tz);
+    if (cachedDateKey === bundle.todayDateKey) {
+      return timePart;
+    }
+    return `${formatReadableDateInZone(ms, tz)}, ${timePart}`;
+  };
+
+  const savedAtText = bundle.fetchedAtMs ? formatSavedMoment(bundle.fetchedAtMs) : null;
+
+  const bannerMessage = isOlderFallbackOnly
+    ? isOfflineState
+      ? `Offline — showing older saved timings (${displayDay.readableDate}). Live updates resume once reconnected.`
+      : !bundle.refreshErrorMessage
+        ? isFetching
+          ? `Showing older saved timings (${displayDay.readableDate}) while checking for updates…`
+          : `Showing older saved timings (${displayDay.readableDate}).`
+        : `Service unavailable — showing older saved timings (${displayDay.readableDate}). Retrying automatically.`
+    : isOfflineState
+      ? `Offline — showing saved timings${savedAtText ? ` from ${savedAtText}` : ''}. Live updates resume once reconnected.`
+      : `Service unavailable — showing saved timings${savedAtText ? ` from ${savedAtText}` : ''}. Retrying automatically.`;
+
   return (
     <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
-      {isOlderFallbackOnly && (
+      {showStatusBanner && (
         <div role="status" className="status-banner status-banner-warn">
-          <div>
-            <strong>
-              {!isOnline || bundle.isOffline
-                ? `Offline — older saved date (${displayDay.readableDate}).`
-                : `Saved older date (${displayDay.readableDate}).`}
-            </strong>{' '}
-            Today’s schedule is unavailable right now.
-          </div>
+          <span>{bannerMessage}</span>
           <button
             type="button"
             className="btn btn-secondary"
@@ -181,28 +211,7 @@ export function TodayView({
             disabled={isFetching}
           >
             <RefreshCw size={15} aria-hidden="true" />
-            <span>Retry</span>
-          </button>
-        </div>
-      )}
-
-      {!isOlderFallbackOnly && bundle.refreshErrorMessage && (
-        <div role="status" className="status-banner status-banner-warn">
-          <span>
-            {bundle.refreshErrorMessage} Showing saved timings from{' '}
-            {bundle.fetchedAtMs
-              ? formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat)
-              : 'cache'}
-            .
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => void onRefresh()}
-            disabled={isFetching}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>Retry</span>
+            <span>{isFetching ? 'Retrying…' : 'Retry'}</span>
           </button>
         </div>
       )}
@@ -262,18 +271,10 @@ export function TodayView({
             {heroMetaLine}
           </p>
 
-          {!isOlderFallbackOnly && status && (
+          {!isOlderFallbackOnly && status?.activePrayer && (
             <div>
-              <span
-                className={
-                  status.activePrayer
-                    ? 'hero-active-pill prayer-active-glow'
-                    : 'hero-active-pill hero-active-pill-neutral'
-                }
-              >
-                {status.activePrayer
-                  ? `Current: ${status.activePrayer}`
-                  : 'Between Sunrise & Dhuhr'}
+              <span className="hero-active-pill prayer-active-glow">
+                Current: {status.activePrayer}
               </span>
             </div>
           )}
@@ -346,12 +347,12 @@ export function TodayView({
                 ? `Saved Timetable (${displayDay.readableDate})`
                 : "Today's Prayer Times"}
             </h2>
-            {bundle.fetchedAtMs && (
+            {savedAtText && (
               <span
                 className="field-hint"
                 style={{ fontSize: '0.78rem', whiteSpace: 'nowrap', flexShrink: 0 }}
               >
-                Updated {formatTimeInZone(bundle.fetchedAtMs, tz, settings.timeFormat)}
+                Updated {savedAtText}
               </span>
             )}
           </div>
@@ -516,28 +517,8 @@ export function TodayView({
 }
 
 function getFreshnessBadge(
-  bundle: DailyBundleResult,
   hasLocalOffsets: boolean,
-  isOnline: boolean,
 ): { label: string; className: string } | null {
-  if (bundle.kind === 'older-fallback') {
-    return {
-      label: !isOnline || bundle.isOffline ? 'Offline — older date' : 'Older cached date',
-      className: 'badge-warn',
-    };
-  }
-  if (bundle.kind === 'offline-cached' || (!isOnline && bundle.kind === 'cached')) {
-    return {
-      label: hasLocalOffsets ? 'Offline · Adjusted' : 'Offline — saved timings',
-      className: 'badge-warn',
-    };
-  }
-  if (bundle.kind === 'cached') {
-    return {
-      label: hasLocalOffsets ? 'Cached · Adjusted' : 'Cached',
-      className: 'badge-warn',
-    };
-  }
   if (hasLocalOffsets) {
     return { label: 'Adjusted', className: 'badge-neutral' };
   }

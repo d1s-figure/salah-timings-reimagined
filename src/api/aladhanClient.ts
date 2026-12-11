@@ -54,10 +54,19 @@ function shouldTryMirror(error: unknown): boolean {
   if (!(error instanceof ApiError)) {
     return false;
   }
-  if (error.category === 'network' || error.category === 'timeout') {
+  if (
+    error.category === 'network' ||
+    error.category === 'timeout' ||
+    error.category === 'content_type' ||
+    error.category === 'invalid_json'
+  ) {
     return true;
   }
-  return error.category === 'http' && typeof error.status === 'number' && error.status >= 500;
+  return (
+    error.category === 'http' &&
+    typeof error.status === 'number' &&
+    (error.status === 429 || error.status >= 500)
+  );
 }
 
 async function fetchAladhanWithMirrors(

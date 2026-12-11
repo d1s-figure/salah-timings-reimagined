@@ -407,9 +407,15 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
       .getByRole('button', { name: 'Today' })
       .click();
     await expect(page.getByTestId('prayer-row-asr')).toContainText('15:02');
+    // At 10:00 (between Sunrise and Dhuhr), "Current" pill must stay hidden while Next Dhuhr remains visible
+    await expect(page.getByText(/Between Sunrise & Dhuhr/i)).toBeHidden();
+    await expect(page.getByText(/Current:/i)).toBeHidden();
 
     if (process.env.QA_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/today-light.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-morning-light.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
     }
 
     // Run axe WCAG 2.2 AA check across ALL fully loaded views in Light theme
@@ -503,13 +509,26 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
       }
     });
 
-    // Go offline and perform full browser reload
+    // Go offline WITHOUT reloading -> Calendar warm-cached from Today still renders (networkMode: 'always')
     simulatedOffline = true;
     await context.setOffline(true);
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Today' }).click();
+
+    // Perform full browser reload while still offline
     await page.reload();
 
     await expect(page.getByRole('button', { name: /Change location, current: Barak Valley/i })).toBeVisible();
-    await expect(page.getByText(/Offline — saved timings/i).first()).toBeVisible();
+    // Unified single offline banner with Retry button (and no redundant Hero "Offline — saved timings" badge)
+    await expect(page.getByText(/Offline — showing saved timings/i)).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Retry/i })).toBeVisible();
+    await expect(page.getByText(/^Offline — saved timings$/i)).toHaveCount(0);
+    if (process.env.QA_SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-offline.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
 
     // Switch to an uncached method (Method 2 ISNA) while offline -> honest unavailable state
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Settings' }).click();

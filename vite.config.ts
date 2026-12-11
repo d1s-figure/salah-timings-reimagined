@@ -56,6 +56,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: basePath,
+    build: {
+      chunkSizeWarningLimit: 700,
+    },
     plugins: [
       react(),
       githubPagesSpaFallbackPlugin(basePath),
@@ -107,6 +110,7 @@ export default defineConfig(({ mode }) => {
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,
+          clientsClaim: true,
         },
         devOptions: {
           enabled: false,

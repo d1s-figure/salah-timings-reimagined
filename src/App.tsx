@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useState } from 'react';
 import {
   Calendar,
   Compass,
@@ -11,8 +11,12 @@ import {
 } from 'lucide-react';
 import { APP_CONFIG } from './config/appConfig';
 import { AccessibleDialog } from './components/AccessibleDialog';
+import { CalendarView } from './components/CalendarView';
 import { LocationManager } from './components/LocationManager';
 import { OnboardingView } from './components/OnboardingView';
+import { PrivacyAboutView } from './components/PrivacyAboutView';
+import { QiblaView } from './components/QiblaView';
+import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
 import { useInAppReminders } from './hooks/useInAppReminders';
 import { usePrayerClock } from './hooks/usePrayerClock';
@@ -21,18 +25,49 @@ import { usePwaStatus } from './pwa/usePwaStatus';
 import { useSettings } from './state/useSettings';
 import type { SavedLocation } from './domain/types';
 
-const CalendarView = lazy(() =>
-  import('./components/CalendarView').then((m) => ({ default: m.CalendarView })),
-);
-const QiblaView = lazy(() =>
-  import('./components/QiblaView').then((m) => ({ default: m.QiblaView })),
-);
-const SettingsView = lazy(() =>
-  import('./components/SettingsView').then((m) => ({ default: m.SettingsView })),
-);
-const PrivacyAboutView = lazy(() =>
-  import('./components/PrivacyAboutView').then((m) => ({ default: m.PrivacyAboutView })),
-);
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  override state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Unhandled view error:', error, info);
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <section className="card" role="alert">
+          <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+            <h1 style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.35rem' }}>
+              Something went wrong
+            </h1>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              An unexpected error interrupted this screen. Your saved settings and cached
+              schedules remain intact.
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.location.reload()}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+                <span>Reload app</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type AppTab = 'today' | 'calendar' | 'qibla' | 'settings' | 'privacy';
 
@@ -277,7 +312,7 @@ export function App() {
           </div>
         )}
 
-        {!isOnline && (
+        {!isOnline && (!settings.onboardingCompleted || activeTab !== 'today') && (
           <div role="status" className="status-banner status-banner-warn">
             <span>
               Offline mode — showing saved device data where available. Live updates resume once
@@ -293,51 +328,53 @@ export function App() {
         )}
 
         {!settings.onboardingCompleted ? (
-          <OnboardingView
-            onComplete={(loc) => {
-              completeOnboarding(loc);
-              setLocationDialogOpen(false);
-              navigate('today');
-            }}
-          />
+          <AppErrorBoundary key="onboarding">
+            <OnboardingView
+              onComplete={(loc) => {
+                completeOnboarding(loc);
+                setLocationDialogOpen(false);
+                navigate('today');
+              }}
+            />
+          </AppErrorBoundary>
         ) : activeTab === 'today' ? (
-          <TodayView
-            bundle={todayQuery.data}
-            isLoading={todayQuery.isLoading}
-            isFetching={todayQuery.isFetching}
-            nowMs={nowMs}
-            isOnline={isOnline}
-            onRefresh={() => todayQuery.forceRefresh()}
-            onOpenLocationDialog={() => setLocationDialogOpen(true)}
-          />
+          <AppErrorBoundary key="today">
+            <TodayView
+              bundle={todayQuery.data}
+              isLoading={todayQuery.isLoading}
+              isFetching={todayQuery.isFetching}
+              nowMs={nowMs}
+              isOnline={isOnline}
+              onRefresh={() => todayQuery.forceRefresh()}
+              onOpenLocationDialog={() => setLocationDialogOpen(true)}
+            />
+          </AppErrorBoundary>
+        ) : activeTab === 'calendar' ? (
+          <AppErrorBoundary key="calendar">
+            <CalendarView
+              key={`${settings.location.id}:${resolvedTz}`}
+              activeTimezone={resolvedTz}
+              todayDateKey={resolvedTodayKey}
+              nowMs={nowMs}
+            />
+          </AppErrorBoundary>
+        ) : activeTab === 'qibla' ? (
+          <AppErrorBoundary key="qibla">
+            <QiblaView />
+          </AppErrorBoundary>
+        ) : activeTab === 'settings' ? (
+          <AppErrorBoundary key="settings">
+            <SettingsView
+              bundle={todayQuery.data}
+              isFetching={todayQuery.isFetching}
+              pwa={pwa}
+              onOpenPrivacy={() => navigate('privacy')}
+            />
+          </AppErrorBoundary>
         ) : (
-          <Suspense
-            fallback={
-              <div className="card" role="status">
-                Loading view…
-              </div>
-            }
-          >
-            {activeTab === 'calendar' ? (
-              <CalendarView
-                key={`${settings.location.id}:${resolvedTz}`}
-                activeTimezone={resolvedTz}
-                todayDateKey={resolvedTodayKey}
-                nowMs={nowMs}
-              />
-            ) : activeTab === 'qibla' ? (
-              <QiblaView />
-            ) : activeTab === 'settings' ? (
-              <SettingsView
-                bundle={todayQuery.data}
-                isFetching={todayQuery.isFetching}
-                pwa={pwa}
-                onOpenPrivacy={() => navigate('privacy')}
-              />
-            ) : (
-              <PrivacyAboutView onOpenSettings={() => navigate('settings')} />
-            )}
-          </Suspense>
+          <AppErrorBoundary key="privacy">
+            <PrivacyAboutView onOpenSettings={() => navigate('settings')} />
+          </AppErrorBoundary>
         )}
       </main>
 

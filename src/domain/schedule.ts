@@ -124,6 +124,7 @@ export function resolvePrayerState(
   today: ValidatedPrayerDay,
   tomorrow: ValidatedPrayerDay | null,
   nowMs: number,
+  yesterday: ValidatedPrayerDay | null = null,
 ): PrayerStatus {
   const t = today.instantsMs;
 
@@ -140,11 +141,20 @@ export function resolvePrayerState(
     };
   }
 
-  // 1. Pre-Fajr overnight (00:00 -> Fajr): Isha period is active, next obligatory is today's Fajr
+  // 1. Pre-Fajr overnight (00:00 -> Fajr): Isha remains active ONLY until Islamic midnight (midpoint of Maghrib -> Fajr)
   if (nowMs < t.Fajr) {
+    const yesterdayMaghribMs =
+      yesterday && yesterday.instantsMs.Maghrib < t.Fajr
+        ? yesterday.instantsMs.Maghrib
+        : t.Maghrib - 24 * 3600_000;
+    const yesterdayIshaMs =
+      yesterday && yesterday.instantsMs.Isha < t.Fajr ? yesterday.instantsMs.Isha : yesterdayMaghribMs;
+    const overnightMidnightMs = yesterdayMaghribMs + (t.Fajr - yesterdayMaghribMs) / 2;
+    const beforeMidnight = nowMs >= yesterdayIshaMs && nowMs < overnightMidnightMs;
+
     return {
-      activePrayer: 'Isha',
-      isPreFajrOvernight: true,
+      activePrayer: beforeMidnight ? 'Isha' : null,
+      isPreFajrOvernight: beforeMidnight,
       nextPrayer: 'Fajr',
       nextPrayerInstantMs: t.Fajr,
       nextPrayerDay: 'today',
@@ -224,10 +234,18 @@ export function resolvePrayerState(
     };
   }
 
-  // 7. Post-Isha (now >= Isha): Isha is active, next obligatory MUST use tomorrow's actual Fajr
-  if (!tomorrow) {
+  // 7. Post-Isha (now >= Isha): Isha active only until Islamic midnight; next obligatory uses tomorrow's actual Fajr
+  const validTomorrow =
+    tomorrow !== null &&
+    Number.isFinite(tomorrow.instantsMs.Fajr) &&
+    tomorrow.instantsMs.Fajr > t.Isha;
+  const tonightEndRefMs = validTomorrow ? tomorrow.instantsMs.Fajr : t.Fajr + 24 * 3600_000;
+  const tonightMidnightMs = t.Maghrib + (tonightEndRefMs - t.Maghrib) / 2;
+  const activeIsha = nowMs < tonightMidnightMs ? 'Isha' : null;
+
+  if (!validTomorrow) {
     return {
-      activePrayer: 'Isha',
+      activePrayer: activeIsha,
       isPreFajrOvernight: false,
       nextPrayer: 'Fajr',
       nextPrayerInstantMs: null,
@@ -239,21 +257,8 @@ export function resolvePrayerState(
   }
 
   const nextFajrMs = tomorrow.instantsMs.Fajr;
-  if (!Number.isFinite(nextFajrMs) || nextFajrMs <= t.Isha) {
-    return {
-      activePrayer: 'Isha',
-      isPreFajrOvernight: false,
-      nextPrayer: 'Fajr',
-      nextPrayerInstantMs: null,
-      nextPrayerDay: 'tomorrow',
-      remainingMs: null,
-      missingTomorrowForNextFajr: true,
-      dayProgressPercent: 100,
-    };
-  }
-
   return {
-    activePrayer: 'Isha',
+    activePrayer: activeIsha,
     isPreFajrOvernight: false,
     nextPrayer: 'Fajr',
     nextPrayerInstantMs: nextFajrMs,

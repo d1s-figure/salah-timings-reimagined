@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
 import { validateAndBuildPrayerDay } from '../domain/schedule';
 import {
+  loadCachedMonthlyBundleSnapshot,
+  loadCachedTodayBundleSnapshot,
   loadMonthlyScheduleBundle,
   loadTodayScheduleBundle,
   type DailyBundleResult,
@@ -69,9 +71,26 @@ export function useTodayScheduleQuery(options: {
     [location.id, queryParams, locationDateKey],
   );
 
+  const cacheQuery = useQuery({
+    queryKey: ['schedule', 'today-snapshot', ...queryKey] as const,
+    enabled,
+    networkMode: 'always',
+    queryFn: () =>
+      loadCachedTodayBundleSnapshot({
+        location,
+        queryParams,
+        offsets,
+        nowMs: Date.now(),
+      }),
+    staleTime: Infinity,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
   const query = useQuery({
     queryKey,
     enabled,
+    networkMode: 'always',
     queryFn: ({ signal }) => {
       const forceRefresh = forceNextRef.current;
       forceNextRef.current = false;
@@ -88,12 +107,19 @@ export function useTodayScheduleQuery(options: {
     gcTime: 60 * 60 * 1000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
+    refetchInterval: (q) => {
+      const k = q.state.data?.kind;
+      if (q.state.status === 'pending' || k === 'live') return false;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+      return 30_000;
+    },
     retry: false,
   });
 
   // Persist resolved IANA timezone ONLY when backed by real schedule metadata (never synthetic 'UTC' errors)
   useEffect(() => {
-    const data = query.data;
+    const data = query.data ?? cacheQuery.data;
     if (!data || data.kind === 'error') {
       return;
     }
@@ -109,6 +135,7 @@ export function useTodayScheduleQuery(options: {
     }
   }, [
     query.data,
+    cacheQuery.data,
     location.id,
     location.timezone,
     queryParams.latitude,
@@ -143,16 +170,28 @@ export function useTodayScheduleQuery(options: {
     };
   }, [query.data, queryParams]);
 
-  // Refetch explicitly when navigator comes back online
+  // Refetch explicitly when navigator comes back online or page becomes visible while degraded
   useEffect(() => {
     const onOnline = () => {
       void queryClient.invalidateQueries({ queryKey: ['schedule'] });
     };
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        query.data?.kind &&
+        query.data.kind !== 'live'
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['schedule', 'today'] });
+      }
+    };
     window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [queryClient]);
+  }, [queryClient, query.data?.kind]);
 
   const forceRefresh = useCallback(async () => {
     forceNextRef.current = true;
@@ -162,7 +201,7 @@ export function useTodayScheduleQuery(options: {
   // Re-apply local minute offsets reactively without triggering unnecessary API refetches,
   // preserving identical chronological validation behavior to full reload.
   const adjustedData = useMemo<DailyBundleResult | undefined>(() => {
-    const raw = query.data;
+    const raw = query.data ?? cacheQuery.data ?? undefined;
     if (!raw) return undefined;
 
     const todayRes = reapplyOffsetsStrict(raw.today, offsets);
@@ -192,17 +231,6 @@ export function useTodayScheduleQuery(options: {
     }
 
     const tomorrowRes = reapplyOffsetsStrict(raw.tomorrow, offsets);
-    if (raw.tomorrow && tomorrowRes.error) {
-      return {
-        ...raw,
-        kind: 'error',
-        yesterday: null,
-        today: null,
-        tomorrow: null,
-        olderFallbackDay: null,
-        refreshErrorMessage: `${tomorrowRes.error} Adjust or reset your local minute offsets in Settings.`,
-      };
-    }
     const yesterdayRes = reapplyOffsetsStrict(raw.yesterday, offsets);
 
     return {
@@ -212,9 +240,14 @@ export function useTodayScheduleQuery(options: {
       tomorrow: tomorrowRes.day,
       olderFallbackDay: olderRes.day,
     };
-  }, [query.data, offsets]);
+  }, [query.data, cacheQuery.data, offsets]);
 
-  return { ...query, data: adjustedData, forceRefresh };
+  return {
+    data: adjustedData,
+    isLoading: query.isLoading && !adjustedData,
+    isFetching: query.isFetching,
+    forceRefresh,
+  };
 }
 
 export function useMonthlyScheduleQuery(options: {
@@ -224,6 +257,7 @@ export function useMonthlyScheduleQuery(options: {
   offsets: PrayerOffsets;
 }) {
   const { year, month, queryParams, offsets } = options;
+  const queryClient = useQueryClient();
 
   const queryKey = useMemo(
     () =>
@@ -243,8 +277,24 @@ export function useMonthlyScheduleQuery(options: {
     [year, month, queryParams],
   );
 
+  const cacheQuery = useQuery({
+    queryKey: ['schedule', 'month-snapshot', ...queryKey] as const,
+    networkMode: 'always',
+    queryFn: () =>
+      loadCachedMonthlyBundleSnapshot({
+        year,
+        month,
+        queryParams,
+        offsets,
+      }),
+    staleTime: Infinity,
+    gcTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
   const query = useQuery({
     queryKey,
+    networkMode: 'always',
     queryFn: ({ signal }) =>
       loadMonthlyScheduleBundle({
         year,
@@ -256,11 +306,35 @@ export function useMonthlyScheduleQuery(options: {
     staleTime: 30 * 60 * 1000,
     gcTime: 2 * 60 * 60 * 1000,
     refetchOnReconnect: true,
+    refetchInterval: (q) => {
+      const k = q.state.data?.kind;
+      if (q.state.status === 'pending' || k === 'live') return false;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+      return 30_000;
+    },
     retry: false,
   });
 
+  useEffect(() => {
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        query.data?.kind &&
+        query.data.kind !== 'live'
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['schedule', 'month'] });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [queryClient, query.data?.kind]);
+
   const adjustedData = useMemo<MonthlyBundleResult | undefined>(() => {
-    const raw = query.data;
+    const raw = query.data ?? cacheQuery.data ?? undefined;
     if (!raw) return undefined;
 
     const validDays: ValidatedPrayerDay[] = [];
@@ -288,7 +362,12 @@ export function useMonthlyScheduleQuery(options: {
       ...raw,
       days: validDays,
     };
-  }, [query.data, offsets]);
+  }, [query.data, cacheQuery.data, offsets]);
 
-  return { ...query, data: adjustedData };
+  return {
+    data: adjustedData,
+    isLoading: query.isLoading && !adjustedData,
+    isFetching: query.isFetching,
+    refetch: query.refetch,
+  };
 }

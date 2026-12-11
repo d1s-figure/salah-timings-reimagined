@@ -290,7 +290,11 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
 
         {/* Desktop Accessible Table */}
         {days.length > 0 && (
-          <div className="calendar-table-wrap">
+          <div
+            className="calendar-table-wrap"
+            role="region"
+            aria-label={`Prayer times table for ${monthLabel}`}
+          >
             <table className="calendar-table">
               <caption className="sr-only">
                 Prayer times for {monthLabel} in {settings.location.displayName}

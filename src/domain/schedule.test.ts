@@ -64,10 +64,10 @@ describe('prayer schedule domain engine', () => {
     if (!built.ok) return;
     const today = built.day;
 
-    // Pre-Fajr (03:00+05:30): active Isha (overnight), next Fajr
+    // Pre-Fajr AFTER Islamic midnight (03:00+05:30; midpoint ~22:26): Isha is NO longer active, next is Fajr
     const preFajr = resolvePrayerState(today, null, Date.parse('2026-12-10T03:00:00+05:30'));
-    expect(preFajr.activePrayer).toBe('Isha');
-    expect(preFajr.isPreFajrOvernight).toBe(true);
+    expect(preFajr.activePrayer).toBeNull();
+    expect(preFajr.isPreFajrOvernight).toBe(false);
     expect(preFajr.nextPrayer).toBe('Fajr');
 
     // Exact Fajr instant (04:22): Fajr becomes active, next obligatory is Dhuhr (NOT Sunrise!)
@@ -104,6 +104,7 @@ describe('prayer schedule domain engine', () => {
     expect(todayRes.ok && tomorrowRes.ok).toBe(true);
     if (!todayRes.ok || !tomorrowRes.ok) return;
 
+    // Post-Isha BEFORE Islamic midnight (Maghrib 16:30, next Fajr 04:24 -> midnight 22:27): Isha active, next tomorrow Fajr
     const afterIsha = resolvePrayerState(
       todayRes.day,
       tomorrowRes.day,
@@ -116,6 +117,26 @@ describe('prayer schedule domain engine', () => {
     expect(afterIsha.nextPrayerInstantMs).not.toBe(
       todayRes.day.instantsMs.Fajr + 24 * 3600_000,
     );
+
+    // At & after Islamic midnight (22:27 onward): Isha stops tracking, next Fajr stays active
+    const atIslamicMidnight = resolvePrayerState(
+      todayRes.day,
+      tomorrowRes.day,
+      Date.parse('2026-12-10T22:27:00+05:30'),
+    );
+    expect(atIslamicMidnight.activePrayer).toBeNull();
+    expect(atIslamicMidnight.nextPrayer).toBe('Fajr');
+    expect(atIslamicMidnight.nextPrayerDay).toBe('tomorrow');
+
+    const afterCalendarMidnight = resolvePrayerState(
+      tomorrowRes.day,
+      null,
+      Date.parse('2026-12-11T00:13:00+05:30'),
+      todayRes.day,
+    );
+    expect(afterCalendarMidnight.activePrayer).toBeNull();
+    expect(afterCalendarMidnight.nextPrayer).toBe('Fajr');
+    expect(afterCalendarMidnight.nextPrayerDay).toBe('today');
 
     // If tomorrow is unavailable, flag missingTomorrowForNextFajr honestly rather than fabricating
     const missingTomorrow = resolvePrayerState(
