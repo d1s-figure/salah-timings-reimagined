@@ -7,8 +7,11 @@ import '@fontsource-variable/jetbrains-mono';
 import './styles/tokens.css';
 import './styles/app.css';
 import { APP_CONFIG } from './config/appConfig';
+import { defaultSplashController } from './pwa/splashController';
 import { SettingsProvider } from './state/SettingsContext';
 import App from './App';
+
+defaultSplashController.mountLaunchSplash();
 
 // Restore deep-linked SPA path redirected by GitHub Pages 404.html fallback
 try {

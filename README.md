@@ -106,7 +106,7 @@ By default:
 
 ## Known Platform & Browser Limitations
 
-- **Background alarms:** Standard web apps / PWAs cannot guarantee exact OS-level alarms after the browser or installed app is closed. In-app reminders run while the app is open and active, optionally invoking the Notification API when permitted.
+- **Background alarms:** Standard web apps / PWAs cannot deliver reliable background prayer notifications after a browser or installed app is closed.
 - **iOS PWA installation:** iOS Safari does not support `beforeinstallprompt`; users install manually via **Share → Add to Home Screen**.
 - **Device compass:** Magnetometer / `DeviceOrientationEvent` readings require a secure HTTPS context, supported hardware, and device calibration; the numeric True North bearing always remains available independently.
 

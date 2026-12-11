@@ -18,9 +18,9 @@ import { PrivacyAboutView } from './components/PrivacyAboutView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
-import { useInAppReminders } from './hooks/useInAppReminders';
 import { usePrayerClock } from './hooks/usePrayerClock';
 import { useTodayScheduleQuery } from './hooks/useScheduleQueries';
+import { defaultSplashController } from './pwa/splashController';
 import { usePwaStatus } from './pwa/usePwaStatus';
 import { useSettings } from './state/useSettings';
 import type { SavedLocation } from './domain/types';
@@ -142,6 +142,10 @@ export function App() {
   const { nowMs, locationDateKey, isOnline } = usePrayerClock(activeTimezone);
   const pwa = usePwaStatus();
 
+  useEffect(() => {
+    defaultSplashController.markAppFirstFrameReady();
+  }, []);
+
   const todayQuery = useTodayScheduleQuery({
     location: settings.location,
     queryParams,
@@ -149,22 +153,6 @@ export function App() {
     locationDateKey,
     enabled: settings.onboardingCompleted,
     onResolvedTimezone: updateLocationTimezone,
-  });
-
-  const handleReminderMessage = useCallback(
-    (msg: string) => {
-      showToast(msg, 'info');
-    },
-    [showToast],
-  );
-
-  useInAppReminders({
-    today: settings.onboardingCompleted ? (todayQuery.data?.today ?? null) : null,
-    locationName: settings.location.name,
-    nowMs,
-    reminders: settings.reminders,
-    timeFormat: settings.timeFormat,
-    onInAppReminder: handleReminderMessage,
   });
 
   const handleLocationPicked = (loc: SavedLocation) => {

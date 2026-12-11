@@ -247,7 +247,7 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     const errors = attachErrorCollectors(page);
     const nominatimCalls: string[] = [];
 
-    // Fix deterministic time at 2026-12-10T12:30:00+05:30 (Dhuhr active, next Asr at 14:11)
+    // Fix deterministic time at 2026-12-10T12:30:00+05:30 (Dhuhr active, next Hanafi Asr at 15:02)
     await page.clock.install({ time: new Date('2026-12-10T12:30:00+05:30') });
     await setupControlledNetworkMocks(page, { trackNominatim: nominatimCalls });
 
@@ -293,6 +293,7 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     });
 
     await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
 
     const geoCallsBefore = await page.evaluate(() => (window as unknown as { __geoCalls: number }).__geoCalls);
@@ -302,9 +303,11 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Barak Valley, Assam, India/i })).toBeAttached();
     await expect(page.getByText(/Default/i).first()).toBeVisible();
-    await expect(page.getByTestId('countdown-digits')).toHaveText('01:41:00');
+    // Hanafi Asr is 15:02 (~2h 32m after 12:30, tolerating the ~1s launch splash elapsed under live clock)
+    await expect(page.getByTestId('countdown-digits')).toHaveText(/^02:3[12]:\d{2}$/);
     await expect(page.getByTestId('prayer-row-dhuhr')).toContainText('Active');
     await expect(page.getByTestId('prayer-row-asr')).toContainText('Next');
+    await expect(page.getByTestId('prayer-row-asr')).not.toHaveClass(/prayer-row-next/);
 
     // Expand Night & Tahajjud
     await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
@@ -359,9 +362,15 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await page.getByRole('button', { name: 'Previous month' }).click();
     await expect(page.getByText(/December 2026/i).first()).toBeVisible();
 
-    // Qibla numeric fallback (Tokyo ~293.0 deg)
+    // Qibla numeric fallback (Tokyo ~293.0 deg) + sensor consent / no-sensor handling
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Qibla' }).click();
     await expect(page.getByRole('heading', { name: /Qibla Direction/i })).toBeVisible();
+    await expect(page.getByText(/293\.0° WNW/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Allow compass sensor/i })).toBeVisible();
+    await page.getByRole('button', { name: /Allow compass sensor/i }).click();
+    await expect(
+      page.getByText(/does not have a magnetometer \(compass\) sensor/i),
+    ).toBeVisible();
     await expect(page.getByText(/293\.0° WNW/i)).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -373,6 +382,7 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
     if (process.env.QA_SCREENSHOT_DIR) {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
@@ -382,9 +392,12 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await page.getByRole('button', { name: /Use default:/i }).click();
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
 
-    // Switch to Settings, change method -> Karachi (1), Asr -> Hanafi, Time -> 24h, Theme -> Light
+    // Switch to Settings: verify Hanafi is default and Reminders card is removed, then test switches
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('button', { name: 'Hanafi' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('heading', { name: /In-App Reminders/i })).toHaveCount(0);
     await page.getByLabel('Calculation Method', { exact: true }).selectOption('1');
+    await page.getByRole('button', { name: 'Standard' }).click();
     await page.getByRole('button', { name: 'Hanafi' }).click();
     await page.getByRole('button', { name: '24-hour' }).click();
     await page.getByRole('button', { name: 'Light' }).click();
@@ -510,6 +523,7 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page, { isOffline: () => simulatedOffline });
 
     await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
     if (process.env.QA_SCREENSHOT_DIR) {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();
@@ -568,6 +582,7 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await setupControlledNetworkMocks(page);
 
     await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
     if (process.env.QA_SCREENSHOT_DIR) {
       await page.setViewportSize({ width: 390, height: 844 });
       await expect(page.getByRole('heading', { name: /Set Your Location/i })).toBeVisible();

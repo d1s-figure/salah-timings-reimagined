@@ -9,6 +9,7 @@ import {
 } from '../domain/types';
 
 export const SETTINGS_STORAGE_KEY = 'salah-timings:settings';
+export const QIBLA_CONSENT_STORAGE_KEY = 'salah-qibla-sensor-consent';
 export const SETTINGS_VERSION = 1 as const;
 
 const VerifiedMethodIdSet = new Set<number>(VERIFIED_METHOD_IDS);
@@ -41,19 +42,6 @@ const PrayerOffsetsSchema = z.object({
   Isha: z.number().int().min(-60).max(60),
 });
 
-const ReminderSettingsSchema = z.object({
-  enabled: z.boolean(),
-  leadMinutes: z.number().int().min(0).max(60),
-  soundEnabled: z.boolean(),
-  prayers: z.object({
-    Fajr: z.boolean(),
-    Dhuhr: z.boolean(),
-    Asr: z.boolean(),
-    Maghrib: z.boolean(),
-    Isha: z.boolean(),
-  }),
-});
-
 export const UserSettingsV1Schema = z.object({
   version: z.literal(1),
   onboardingCompleted: z.boolean(),
@@ -67,7 +55,6 @@ export const UserSettingsV1Schema = z.object({
   timeFormat: z.enum(['12h', '24h']),
   theme: z.enum(['system', 'light', 'dark']),
   prayerOffsets: PrayerOffsetsSchema,
-  reminders: ReminderSettingsSchema,
 });
 
 export function createDefaultSettings(): UserSettings {
@@ -78,24 +65,12 @@ export function createDefaultSettings(): UserSettings {
     savedLocations: [],
     calculationMethod: 'auto',
     shafaq: 'general',
-    asrSchool: 0,
+    asrSchool: 1,
     highLatitudeMethod: 'auto',
     hijriOffsetDays: 0,
     timeFormat: '12h',
     theme: 'system',
     prayerOffsets: { ...DEFAULT_PRAYER_OFFSETS },
-    reminders: {
-      enabled: false,
-      leadMinutes: 0,
-      soundEnabled: false,
-      prayers: {
-        Fajr: true,
-        Dhuhr: true,
-        Asr: true,
-        Maghrib: true,
-        Isha: true,
-      },
-    },
   };
 }
 
@@ -206,11 +181,6 @@ export function migrateAndValidateSettings(raw: unknown): {
     recovered.prayerOffsets = offsetsResult.data;
   }
 
-  const remindersResult = ReminderSettingsSchema.safeParse(candidate.reminders);
-  if (remindersResult.success) {
-    recovered.reminders = remindersResult.data;
-  }
-
   return { settings: recovered, recoveredFromCorruption: true };
 }
 
@@ -279,6 +249,8 @@ export function resetStoredSettings(): UserSettings {
   const fresh = createDefaultSettings();
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(fresh));
+    window.localStorage.removeItem(QIBLA_CONSENT_STORAGE_KEY);
+    window.sessionStorage.removeItem(QIBLA_CONSENT_STORAGE_KEY);
   } catch {
     // Graceful fallback when storage is unavailable
   }

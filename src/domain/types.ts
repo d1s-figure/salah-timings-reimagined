@@ -34,13 +34,6 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 export type PrayerOffsets = Record<PrayerName, number>;
 
-export interface ReminderSettings {
-  enabled: boolean;
-  leadMinutes: number;
-  soundEnabled: boolean;
-  prayers: Record<ObligatoryPrayerName, boolean>;
-}
-
 export interface SavedLocation {
   id: string;
   name: string;
@@ -68,7 +61,6 @@ export interface UserSettings {
   timeFormat: TimeFormat;
   theme: ThemePreference;
   prayerOffsets: PrayerOffsets;
-  reminders: ReminderSettings;
 }
 
 export interface ScheduleQueryParams {

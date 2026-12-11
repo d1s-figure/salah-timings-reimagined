@@ -13,7 +13,6 @@ import type {
   CalculationMethodSetting,
   HighLatitudeSetting,
   PrayerName,
-  ReminderSettings,
   SavedLocation,
   ScheduleQueryParams,
   ShafaqOption,
@@ -286,16 +285,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }));
   }, [updateAndPersist]);
 
-  const setReminders = useCallback(
-    (updater: (prev: ReminderSettings) => ReminderSettings) => {
-      updateAndPersist((prev) => ({
-        ...prev,
-        reminders: updater(prev.reminders),
-      }));
-    },
-    [updateAndPersist],
-  );
-
   const clearCacheOnly = useCallback(async () => {
     await clearAllCachedSchedules();
     queryClient.removeQueries({ queryKey: ['schedule'] });
@@ -354,7 +343,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTheme,
       setPrayerOffset,
       resetPrayerOffsets,
-      setReminders,
       clearCacheOnly,
       resetAllData,
     }),
@@ -380,7 +368,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTheme,
       setPrayerOffset,
       resetPrayerOffsets,
-      setReminders,
       clearCacheOnly,
       resetAllData,
     ],

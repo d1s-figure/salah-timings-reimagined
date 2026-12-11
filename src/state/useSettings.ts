@@ -4,7 +4,6 @@ import type {
   CalculationMethodSetting,
   HighLatitudeSetting,
   PrayerName,
-  ReminderSettings,
   SavedLocation,
   ScheduleQueryParams,
   ShafaqOption,
@@ -41,7 +40,6 @@ export interface SettingsContextValue {
   setTheme: (theme: ThemePreference) => void;
   setPrayerOffset: (prayer: PrayerName, minutes: number) => void;
   resetPrayerOffsets: () => void;
-  setReminders: (updater: (prev: ReminderSettings) => ReminderSettings) => void;
   clearCacheOnly: () => Promise<void>;
   resetAllData: () => Promise<void>;
 }

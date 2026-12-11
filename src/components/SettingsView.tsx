@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
 import {
-  Bell,
   Download,
   RotateCcw,
   Smartphone,
@@ -11,9 +10,9 @@ import {
   CALCULATION_METHODS,
   HIGH_LATITUDE_OPTIONS,
   SHAFAQ_OPTIONS,
+  formatDisplayMethodName,
 } from '../domain/methods';
 import {
-  OBLIGATORY_PRAYER_NAMES,
   PRAYER_NAMES,
   type CalculationMethodSetting,
   type HighLatitudeSetting,
@@ -98,10 +97,8 @@ export function SettingsView({
     setTheme,
     setPrayerOffset,
     resetPrayerOffsets,
-    setReminders,
     clearCacheOnly,
     resetAllData,
-    showToast,
   } = useSettings();
 
   const [confirmClearCache, setConfirmClearCache] = useState(false);
@@ -111,36 +108,8 @@ export function SettingsView({
   const shafaqSelectId = useId();
   const highLatSelectId = useId();
   const hijriSelectId = useId();
-  const leadSelectId = useId();
 
   const confirmedMeta = bundle?.today?.meta;
-  const notificationSupported = typeof window !== 'undefined' && 'Notification' in window;
-  const [notificationPermission, setNotificationPermission] = useState<string>(() =>
-    notificationSupported ? Notification.permission : 'unsupported',
-  );
-
-  const handleToggleReminders = async (enabled: boolean) => {
-    if (!enabled) {
-      setReminders((prev) => ({ ...prev, enabled: false }));
-      return;
-    }
-
-    if (notificationSupported && Notification.permission === 'default') {
-      try {
-        const perm = await Notification.requestPermission();
-        setNotificationPermission(perm);
-        if (perm === 'denied') {
-          showToast('Notifications blocked; in-app alerts still work while open.', 'warn');
-        }
-      } catch {
-        // Continue with in-app toast reminders
-      }
-    } else if (notificationSupported) {
-      setNotificationPermission(Notification.permission);
-    }
-
-    setReminders((prev) => ({ ...prev, enabled: true }));
-  };
 
   const showInstallSection = pwa.canInstallPrompt || (pwa.isIosSafari && !pwa.isStandalone);
 
@@ -163,7 +132,7 @@ export function SettingsView({
               </p>
             ) : confirmedMeta ? (
               <p className="field-hint" style={{ marginTop: '4px' }}>
-                Active: {confirmedMeta.methodName} ·{' '}
+                Active: {formatDisplayMethodName(confirmedMeta.methodName)} ·{' '}
                 {confirmedMeta.school === 'HANAFI' ? 'Hanafi' : 'Standard'}
               </p>
             ) : null}
@@ -389,118 +358,6 @@ export function SettingsView({
               );
             })}
           </div>
-        </div>
-      </section>
-
-      {/* In-App Reminders */}
-      <section className="card" aria-labelledby="settings-reminders-heading">
-        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Bell size={18} aria-hidden="true" />
-            <h2 id="settings-reminders-heading" style={{ margin: 0, fontSize: '1.1rem' }}>
-              In-App Reminders
-            </h2>
-          </div>
-
-          <p className="field-hint" style={{ margin: 0 }}>
-            Triggers only while the app is open; web apps cannot run alarms when closed.
-          </p>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-            <button
-              type="button"
-              className={`btn ${settings.reminders.enabled ? 'btn-primary' : 'btn-secondary'}`}
-              aria-pressed={settings.reminders.enabled}
-              onClick={() => void handleToggleReminders(!settings.reminders.enabled)}
-            >
-              {settings.reminders.enabled ? 'Reminders enabled' : 'Enable reminders'}
-            </button>
-
-            <span className="badge badge-neutral">
-              Notifications: {notificationSupported ? notificationPermission : 'unsupported'}
-            </span>
-          </div>
-
-          {settings.reminders.enabled && (
-            <div style={{ display: 'grid', gap: 'var(--space-3)', paddingTop: 'var(--space-2)' }}>
-              <div className="field-group" style={{ maxWidth: '240px' }}>
-                <label htmlFor={leadSelectId} className="field-label">
-                  Timing
-                </label>
-                <select
-                  id={leadSelectId}
-                  className="select"
-                  value={String(settings.reminders.leadMinutes)}
-                  onChange={(e) =>
-                    setReminders((prev) => ({ ...prev, leadMinutes: Number(e.target.value) }))
-                  }
-                >
-                  <option value="0">At prayer time</option>
-                  <option value="5">5 minutes before</option>
-                  <option value="10">10 minutes before</option>
-                  <option value="15">15 minutes before</option>
-                </select>
-              </div>
-
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 'var(--space-2)',
-                  minHeight: 'var(--touch-target)',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={settings.reminders.soundEnabled}
-                  onChange={(e) =>
-                    setReminders((prev) => ({ ...prev, soundEnabled: e.target.checked }))
-                  }
-                />
-                <span>Play chime</span>
-              </label>
-
-              <fieldset
-                style={{
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: 'var(--space-3)',
-                  margin: 0,
-                }}
-              >
-                <legend className="field-label" style={{ padding: '0 6px' }}>
-                  Prayers
-                </legend>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
-                  {OBLIGATORY_PRAYER_NAMES.map((prayer) => (
-                    <label
-                      key={prayer}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-2)',
-                        minHeight: 'var(--touch-target)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={settings.reminders.prayers[prayer]}
-                        onChange={(e) =>
-                          setReminders((prev) => ({
-                            ...prev,
-                            prayers: { ...prev.prayers, [prayer]: e.target.checked },
-                          }))
-                        }
-                      />
-                      <span>{prayer}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-          )}
         </div>
       </section>
 

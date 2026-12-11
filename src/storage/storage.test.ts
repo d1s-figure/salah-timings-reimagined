@@ -6,10 +6,12 @@ import {
   buildSettingsSignature,
 } from './cacheKeys';
 import {
+  QIBLA_CONSENT_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
   createDefaultSettings,
   loadSettings,
   migrateAndValidateSettings,
+  resetStoredSettings,
   saveSettings,
 } from './settingsStorage';
 import {
@@ -100,11 +102,29 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
 
   it('validates, persists, migrates, and recovers from corrupt settings JSON', () => {
     const defaults = createDefaultSettings();
-    saveSettings({ ...defaults, timeFormat: '24h', asrSchool: 1 });
+    expect(defaults.asrSchool).toBe(1);
+    saveSettings({ ...defaults, timeFormat: '24h', asrSchool: 0 });
     const loaded = loadSettings();
     expect(loaded.recoveredFromCorruption).toBe(false);
     expect(loaded.settings.timeFormat).toBe('24h');
-    expect(loaded.settings.asrSchool).toBe(1);
+    expect(loaded.settings.asrSchool).toBe(0);
+
+    // Legacy stored v1 settings containing removed reminders key loads without corruption warnings
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...defaults,
+        reminders: {
+          enabled: true,
+          leadMinutes: 10,
+          soundEnabled: true,
+          prayers: { Fajr: true, Dhuhr: true, Asr: true, Maghrib: true, Isha: true },
+        },
+      }),
+    );
+    const legacyLoaded = loadSettings();
+    expect(legacyLoaded.recoveredFromCorruption).toBe(false);
+    expect((legacyLoaded.settings as unknown as Record<string, unknown>).reminders).toBeUndefined();
 
     // Malformed JSON
     localStorage.setItem(SETTINGS_STORAGE_KEY, '{broken json');
@@ -128,7 +148,15 @@ describe('cache keys, settings persistence, and corrupt storage recovery', () =>
     expect(migrated.recoveredFromCorruption).toBe(true);
     expect(migrated.settings.timeFormat).toBe('24h');
     expect(migrated.settings.theme).toBe('dark');
-    expect(migrated.settings.asrSchool).toBe(0);
+    expect(migrated.settings.asrSchool).toBe(1);
+
+    // Full reset restores default Hanafi Asr school and clears persisted compass consent
+    localStorage.setItem(QIBLA_CONSENT_STORAGE_KEY, 'granted');
+    sessionStorage.setItem(QIBLA_CONSENT_STORAGE_KEY, 'granted');
+    const reset = resetStoredSettings();
+    expect(reset.asrSchool).toBe(1);
+    expect(localStorage.getItem(QIBLA_CONSENT_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem(QIBLA_CONSENT_STORAGE_KEY)).toBeNull();
   });
 
   it('recovers gracefully when IndexedDB stores a corrupted schedule entry', async () => {

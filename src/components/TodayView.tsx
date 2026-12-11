@@ -8,7 +8,11 @@ import {
   RefreshCw,
   WifiOff,
 } from 'lucide-react';
-import { getAsrSchoolLabel, getMethodLabel } from '../domain/methods';
+import {
+  formatDisplayMethodName,
+  getAsrSchoolLabel,
+  getMethodLabel,
+} from '../domain/methods';
 import {
   computeNightInterval,
   getPrayerRowState,
@@ -369,11 +373,9 @@ export function TodayView({
               const rowClass =
                 rowState === 'active'
                   ? 'prayer-row prayer-row-active prayer-active-glow'
-                  : rowState === 'next'
-                    ? 'prayer-row prayer-row-next'
-                    : rowState === 'passed'
-                      ? 'prayer-row prayer-row-passed'
-                      : 'prayer-row';
+                  : rowState === 'passed'
+                    ? 'prayer-row prayer-row-passed'
+                    : 'prayer-row';
 
               return (
                 <li
@@ -510,7 +512,7 @@ export function TodayView({
         className="field-hint"
         style={{ margin: 0, textAlign: 'center', fontSize: '0.8rem' }}
       >
-        {displayDay.meta.methodName} · {getAsrSchoolLabel(displayDay.meta.school)}
+        {formatDisplayMethodName(displayDay.meta.methodName)} · {getAsrSchoolLabel(displayDay.meta.school)}
       </p>
     </div>
   );

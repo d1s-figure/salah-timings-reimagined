@@ -163,3 +163,22 @@ function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return EARTH_RADIUS_KM * c;
 }
+
+/**
+ * Unwraps heading transitions across 0°/360° so compass rotation moves smoothly
+ * along the shortest arc without jumping backwards.
+ */
+export function unwrapHeadingDegrees(prevUnwrapped: number | null, nextHeadingDeg: number): number {
+  const normalized = ((nextHeadingDeg % 360) + 360) % 360;
+  if (prevUnwrapped === null) {
+    return normalized;
+  }
+  const prevNormalized = ((prevUnwrapped % 360) + 360) % 360;
+  let delta = normalized - prevNormalized;
+  if (delta > 180) {
+    delta -= 360;
+  } else if (delta < -180) {
+    delta += 360;
+  }
+  return prevUnwrapped + delta;
+}

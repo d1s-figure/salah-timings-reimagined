@@ -108,7 +108,6 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
           </h1>
 
           <div className="calendar-month-nav">
-            {bundleKind === 'cached' && <span className="badge badge-warn">Cached</span>}
             {bundleKind === 'offline-cached' && (
               <span className="badge badge-warn">Offline — saved timings</span>
             )}

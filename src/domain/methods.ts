@@ -54,7 +54,7 @@ export const CALCULATION_METHODS: readonly CalculationMethodInfo[] = [
   {
     id: 13,
     code: 'TURKEY',
-    name: 'Diyanet İşleri Başkanlığı, Turkey (experimental)',
+    name: 'Diyanet İşleri Başkanlığı, Turkey',
     summary: 'Fajr 18°, Isha 17°.',
   },
   {
@@ -90,7 +90,7 @@ export const CALCULATION_METHODS: readonly CalculationMethodInfo[] = [
   {
     id: 16,
     code: 'DUBAI',
-    name: 'Dubai (experimental)',
+    name: 'Dubai',
     summary: 'Fajr 18.2°, Isha 18.2°.',
   },
   {
@@ -222,6 +222,11 @@ export function getMethodLabel(setting: CalculationMethodSetting): string {
   }
   const found = CALCULATION_METHODS.find((m) => m.id === setting);
   return found ? found.name : `Method #${setting}`;
+}
+
+export function formatDisplayMethodName(methodName: string): string {
+  const cleaned = methodName.replace(/\s*\(experimental\)/gi, '').trim();
+  return cleaned || methodName;
 }
 
 export function getAsrSchoolLabel(school: AsrSchool | string): string {

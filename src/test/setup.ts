@@ -13,4 +13,5 @@ afterEach(() => {
   resetNominatimRateLimiterForTests();
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
 });
