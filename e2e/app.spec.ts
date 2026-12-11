@@ -407,6 +407,20 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
       .getByRole('button', { name: 'Today' })
       .click();
     await expect(page.getByTestId('prayer-row-asr')).toContainText('15:02');
+    await expect(page.getByTestId('prayer-row-fajr')).toHaveClass(/prayer-row-passed/);
+    await expect(page.getByTestId('prayer-row-sunrise')).toHaveClass(/prayer-row-passed/);
+    const passedStyle = await page.getByTestId('prayer-row-fajr').evaluate((el) => {
+      const st = window.getComputedStyle(el);
+      return {
+        borderColor: st.borderTopColor,
+        borderWidth: st.borderTopWidth,
+        opacity: Number.parseFloat(st.opacity),
+      };
+    });
+    expect(passedStyle.borderWidth).toBe('1px');
+    expect(passedStyle.borderColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(passedStyle.borderColor).not.toBe('transparent');
+    expect(passedStyle.opacity).toBeLessThan(1);
     // At 10:00 (between Sunrise and Dhuhr), "Current" pill must stay hidden while Next Dhuhr remains visible
     await expect(page.getByText(/Between Sunrise & Dhuhr/i)).toBeHidden();
     await expect(page.getByText(/Current:/i)).toBeHidden();
@@ -464,6 +478,9 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
     if (process.env.QA_SCREENSHOT_DIR) {
       await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/today-dark.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.QA_SCREENSHOT_DIR}/mobile-390-morning-dark.png`, fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
     }
     const darkResults = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
