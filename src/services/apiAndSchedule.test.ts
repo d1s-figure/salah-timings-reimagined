@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, httpGetJson } from '../api/httpClient';
 import { fetchDailyPrayerSchedule } from '../api/aladhanClient';
-import { loadTodayScheduleBundle } from './scheduleService';
+import { loadMonthlyScheduleBundle, loadTodayScheduleBundle } from './scheduleService';
 import { reverseGeocodeSafely, searchLocations } from '../geocoding/geocodingService';
 import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
 import type { SavedLocation, ScheduleQueryParams } from '../domain/types';
@@ -11,6 +11,7 @@ const defaultLocation: SavedLocation = {
   name: 'Barak Valley',
   region: 'Assam',
   country: 'India',
+  countryCode: 'IN',
   displayName: 'Barak Valley, Assam, India',
   latitude: 24.8167,
   longitude: 92.8,
@@ -21,9 +22,12 @@ const defaultLocation: SavedLocation = {
 const defaultQueryParams: ScheduleQueryParams = {
   latitude: 24.8167,
   longitude: 92.8,
+  countryCode: 'IN',
+  country: 'India',
+  timezone: 'Asia/Kolkata',
   calculationMethod: 'auto',
   shafaq: 'general',
-  asrSchool: 0,
+  asrSchool: 1,
   highLatitudeMethod: 'auto',
   hijriOffsetDays: 0,
 };
@@ -82,13 +86,13 @@ function makeAladhanPayload(
         longitude: 92.8,
         timezone: tz,
         method: {
-          id: opts.methodId ?? 17,
-          name: opts.methodName ?? 'Jabatan Kemajuan Islam Malaysia (JAKIM)',
-          params: { Fajr: 20, Isha: 18 },
+          id: opts.methodId ?? 1,
+          name: opts.methodName ?? 'University of Islamic Sciences, Karachi',
+          params: { Fajr: 18, Isha: 18 },
         },
         latitudeAdjustmentMethod: 'ANGLE_BASED',
         midnightMode: 'STANDARD',
-        school: 'STANDARD',
+        school: 'HANAFI',
       },
     },
   };
@@ -108,7 +112,7 @@ function toUrlString(input: RequestInfo | URL): string {
 }
 
 describe('API client, error categorization, retries, cache fallback & race safety', () => {
-  it('builds URLs with URLSearchParams (omitting method in auto) and validates responses', async () => {
+  it('builds URLs with URLSearchParams (always passing resolved method explicitly) and validates responses', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => Promise.resolve(jsonResponse(makeAladhanPayload('2026-12-10'))));
@@ -121,7 +125,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
     const requestedUrl = firstCallArg ? toUrlString(firstCallArg) : '';
     expect(requestedUrl).toContain('/timings/10-12-2026');
     expect(requestedUrl).toContain('iso8601=true');
-    expect(requestedUrl).not.toContain('method=');
+    expect(requestedUrl).toContain('method=1');
   });
 
   it('categorizes non-200 HTTP, provider errors, invalid JSON, wrong content-type, and missing fields', async () => {
@@ -288,54 +292,178 @@ describe('API client, error categorization, retries, cache fallback & race safet
     expect(failedRefresh.today?.dateKey).toBe('2026-12-10');
     expect(failedRefresh.refreshErrorMessage).toBeTruthy();
 
-    // Next day (2026-12-12) offline with no exact match -> returns older-fallback clearly marked as older date!
+    // Next day (2026-12-15) offline with no exact cache -> Tier 4 computes accurate offline-local schedule immediately!
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const nextFutureDayMs = Date.parse('2026-12-15T10:00:00+05:30');
-    const olderFallback = await loadTodayScheduleBundle({
+    const localOffline = await loadTodayScheduleBundle({
       location: defaultLocation,
       queryParams: defaultQueryParams,
       offsets: DEFAULT_PRAYER_OFFSETS,
       nowMs: nextFutureDayMs,
     });
-    expect(olderFallback.kind).toBe('older-fallback');
-    expect(olderFallback.today).toBeNull();
-    expect(olderFallback.olderFallbackDay?.dateKey).toBe('2026-12-11');
+    expect(localOffline.kind).toBe('offline-local');
+    expect(localOffline.providerSource).toBe('local');
+    expect(localOffline.today?.dateKey).toBe('2026-12-15');
+    expect(localOffline.tomorrow?.dateKey).toBe('2026-12-16');
+    expect(localOffline.today?.meta.methodId).toBe(1);
 
-    // Different method with zero cache -> honest error/offline-empty state
+    // Different uncached method (Method 2 ISNA) offline -> Tier 4 computes locally with zero error screen
     const uncachedMethod = await loadTodayScheduleBundle({
       location: defaultLocation,
       queryParams: { ...defaultQueryParams, calculationMethod: 2 },
       offsets: DEFAULT_PRAYER_OFFSETS,
       nowMs: nextFutureDayMs,
     });
-    expect(uncachedMethod.kind).toBe('error');
-    expect(uncachedMethod.today).toBeNull();
-    expect(uncachedMethod.olderFallbackDay).toBeNull();
+    expect(uncachedMethod.kind).toBe('offline-local');
+    expect(uncachedMethod.today?.meta.methodId).toBe(2);
+    expect(uncachedMethod.tomorrow).not.toBeNull();
   });
 
-  it('recovers older saved timings from monthly cache when primary and all mirrors return 503', async () => {
+  it('fails over Tier 2 (AlAdhan) -> Tier 3 (UmmahAPI) -> Tier 4 (local adhan) cleanly on fresh empty cache', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
-    const { buildMonthlyCacheKey } = await import('../storage/cacheKeys');
-    const { putCachedMonthlySchedule } = await import('../storage/prayerDatabase');
-    const isnaParams = { ...defaultQueryParams, calculationMethod: 2 as const };
-    const { mapAladhanDayToRawPrayerDay } = await import('../api/aladhanSchemas');
-    const decDays = Array.from({ length: 31 }, (_, idx) => {
-      const dd = String(idx + 1).padStart(2, '0');
-      return mapAladhanDayToRawPrayerDay(
-        makeAladhanPayload(`2026-12-${dd}`, { methodId: 2 }).data,
-      );
-    });
-    await putCachedMonthlySchedule(buildMonthlyCacheKey(2026, 12, isnaParams), decDays);
+    const silcharLoc: SavedLocation = {
+      id: 'om-1256287',
+      name: 'Silchar',
+      region: 'Assam',
+      country: 'India',
+      countryCode: 'IN',
+      displayName: 'Silchar, Assam, India',
+      latitude: 24.8333,
+      longitude: 92.7789,
+      timezone: 'Asia/Kolkata',
+      source: 'search',
+    };
+    const silcharParams: ScheduleQueryParams = {
+      latitude: 24.8333,
+      longitude: 92.7789,
+      countryCode: 'IN',
+      country: 'India',
+      timezone: 'Asia/Kolkata',
+      calculationMethod: 'auto',
+      shafaq: 'general',
+      asrSchool: 1,
+      highLatitudeMethod: 'auto',
+      hijriOffsetDays: 0,
+    };
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'down' }, 503));
-    const monthlyOlderFallback = await loadTodayScheduleBundle({
-      location: defaultLocation,
-      queryParams: isnaParams,
-      offsets: DEFAULT_PRAYER_OFFSETS,
-      nowMs: Date.parse('2027-01-02T10:00:00+05:30'),
+    // 1. Tier 2 -> Tier 3: AlAdhan primary + mirrors return 503, UmmahAPI serves normalized Karachi + Hanafi
+    const originsCalled: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = new URL(toUrlString(input));
+      originsCalled.push(url.origin);
+      if (url.origin.includes('aladhan') || url.origin.includes('islamic.network') || url.origin.includes('alislam.ru')) {
+        return Promise.resolve(jsonResponse({ error: 'outage' }, 503));
+      }
+      if (url.origin === 'https://ummahapi.com') {
+        expect(url.searchParams.get('method')).toBe('Karachi');
+        expect(url.searchParams.get('madhab')).toBe('Hanafi');
+        const reqDate = url.searchParams.get('date') ?? '2026-12-17';
+        if (url.pathname.endsWith('/month')) {
+          const days = Array.from({ length: 31 }, (_, idx) => {
+            const dd = String(idx + 1).padStart(2, '0');
+            const dk = `2026-12-${dd}`;
+            return {
+              date: dk,
+              day: idx + 1,
+              day_name: 'Thursday',
+              prayer_datetimes: {
+                fajr: `${dk}T04:35:00+05:30`,
+                sunrise: `${dk}T05:57:00+05:30`,
+                dhuhr: `${dk}T11:16:00+05:30`,
+                asr: `${dk}T14:57:00+05:30`,
+                maghrib: `${dk}T16:33:00+05:30`,
+                isha: `${dk}T17:54:00+05:30`,
+              },
+            };
+          });
+          return Promise.resolve(
+            jsonResponse({
+              success: true,
+              data: {
+                location: { latitude: 24.8333, longitude: 92.7789 },
+                timezone: 'Asia/Kolkata',
+                month: 12,
+                year: 2026,
+                days,
+              },
+            }),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            success: true,
+            data: {
+              date: reqDate,
+              timezone: 'Asia/Kolkata',
+              location: { latitude: 24.8333, longitude: 92.7789 },
+              calculation_method: 'Karachi',
+              madhab: 'Hanafi',
+              prayer_datetimes: {
+                fajr: `${reqDate}T04:35:00+05:30`,
+                sunrise: `${reqDate}T05:57:00+05:30`,
+                dhuhr: `${reqDate}T11:16:00+05:30`,
+                asr: `${reqDate}T14:57:00+05:30`,
+                maghrib: `${reqDate}T16:33:00+05:30`,
+                isha: `${reqDate}T17:54:00+05:30`,
+              },
+            },
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected URL ${url.toString()}`));
     });
-    expect(monthlyOlderFallback.kind).toBe('older-fallback');
-    expect(monthlyOlderFallback.olderFallbackDay?.dateKey).toBe('2026-12-31');
+
+    const tier3Bundle = await loadTodayScheduleBundle({
+      location: silcharLoc,
+      queryParams: silcharParams,
+      offsets: DEFAULT_PRAYER_OFFSETS,
+      nowMs: Date.parse('2026-12-17T10:00:00+05:30'),
+    });
+    expect(tier3Bundle.kind).toBe('live');
+    expect(tier3Bundle.providerSource).toBe('ummahapi');
+    expect(tier3Bundle.today?.meta.methodId).toBe(1);
+    expect(tier3Bundle.today?.meta.methodName).toBe('University of Islamic Sciences, Karachi');
+    expect(tier3Bundle.today?.meta.school).toBe('HANAFI');
+    expect(tier3Bundle.today?.timingsIso.Fajr).toBe('2026-12-17T04:35:00+05:30');
+    expect(tier3Bundle.tomorrow?.dateKey).toBe('2026-12-18');
+    expect(originsCalled).toContain('https://ummahapi.com');
+
+    const tier3Month = await loadMonthlyScheduleBundle({
+      year: 2026,
+      month: 12,
+      queryParams: silcharParams,
+      offsets: DEFAULT_PRAYER_OFFSETS,
+    });
+    expect(tier3Month.kind).toBe('live');
+    expect(tier3Month.providerSource).toBe('ummahapi');
+    expect(tier3Month.days).toHaveLength(31);
+
+    // 2. Tier 3 -> Tier 4: Fresh cleared cache when ALL remote prayer APIs fail -> local adhan computes Today, Tomorrow & Monthly
+    const { clearAllCachedSchedules } = await import('../storage/prayerDatabase');
+    await clearAllCachedSchedules();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ error: 'all down' }, 503));
+
+    const tier4Today = await loadTodayScheduleBundle({
+      location: silcharLoc,
+      queryParams: silcharParams,
+      offsets: DEFAULT_PRAYER_OFFSETS,
+      nowMs: Date.parse('2026-12-17T02:00:00+05:30'), // pre-Fajr: verifies yesterday is also populated!
+    });
+    expect(tier4Today.kind).toBe('offline-local');
+    expect(tier4Today.providerSource).toBe('local');
+    expect(tier4Today.today?.timingsIso.Fajr).toBe('2026-12-17T04:35:00+05:30');
+    expect(tier4Today.yesterday?.dateKey).toBe('2026-12-16');
+    expect(tier4Today.tomorrow?.dateKey).toBe('2026-12-18');
+
+    const tier4Month = await loadMonthlyScheduleBundle({
+      year: 2026,
+      month: 12,
+      queryParams: silcharParams,
+      offsets: DEFAULT_PRAYER_OFFSETS,
+    });
+    expect(tier4Month.kind).toBe('offline-local');
+    expect(tier4Month.providerSource).toBe('local');
+    expect(tier4Month.days).toHaveLength(31);
   });
 
   it('prevents an older slow request from overwriting a newer aborted request', async () => {
@@ -403,6 +531,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
             admin1: 'England',
             admin2: null,
             country: 'United Kingdom',
+            country_code: 'GB',
             feature_code: 'PPLC',
             timezone: 'Europe/London',
             population: 8900000,
@@ -414,6 +543,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
             longitude: -0.13,
             admin1: 'England',
             country: 'United Kingdom',
+            country_code: 'GB',
             feature_code: 'PPL',
           },
           {
@@ -423,6 +553,7 @@ describe('API client, error categorization, retries, cache fallback & race safet
             longitude: 103.8198,
             admin1: null,
             country: 'Singapore',
+            country_code: 'SG',
             timezone: 'Asia/Singapore',
             population: null,
           },
@@ -434,8 +565,10 @@ describe('API client, error categorization, retries, cache fallback & race safet
     expect(first.places).toHaveLength(2);
     expect(first.places[0]?.name).toBe('London');
     expect(first.places[0]?.displayName).toBe('London, England, United Kingdom');
+    expect(first.places[0]?.countryCode).toBe('GB');
     expect(first.places[0]?.timezone).toBe('Europe/London');
     expect(first.places[1]?.displayName).toBe('Singapore');
+    expect(first.places[1]?.countryCode).toBe('SG');
     expect(first.fromCache).toBe(false);
 
     // Second identical search served from IndexedDB cache without hitting Open-Meteo again

@@ -24,6 +24,7 @@ export const SavedLocationSchema: z.ZodType<SavedLocation> = z.object({
   name: z.string().min(1).max(160),
   region: z.string().max(160).optional(),
   country: z.string().max(160).optional(),
+  countryCode: z.string().max(10).optional(),
   displayName: z.string().min(1).max(260),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),

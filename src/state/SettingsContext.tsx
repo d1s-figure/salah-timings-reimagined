@@ -125,6 +125,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const resolvedLocation: SavedLocation = {
           ...stamped,
           timezone: stamped.timezone ?? existingMatch?.timezone,
+          countryCode: stamped.countryCode ?? existingMatch?.countryCode,
         };
         return {
           ...prev,
@@ -303,6 +304,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     () => ({
       latitude: settings.location.latitude,
       longitude: settings.location.longitude,
+      countryCode: settings.location.countryCode,
+      country: settings.location.country,
+      timezone: settings.location.timezone,
       calculationMethod: settings.calculationMethod,
       shafaq: settings.shafaq,
       asrSchool: settings.asrSchool,
@@ -312,6 +316,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [
       settings.location.latitude,
       settings.location.longitude,
+      settings.location.countryCode,
+      settings.location.country,
+      settings.location.timezone,
       settings.calculationMethod,
       settings.shafaq,
       settings.asrSchool,
@@ -402,6 +409,7 @@ function mergeSavedLocations(existing: SavedLocation[], incoming: SavedLocation)
       ...prevItem,
       ...incoming,
       timezone: incoming.timezone ?? prevItem.timezone,
+      countryCode: incoming.countryCode ?? prevItem.countryCode,
       isFavorite: prevItem.isFavorite ?? incoming.isFavorite,
     };
   } else {

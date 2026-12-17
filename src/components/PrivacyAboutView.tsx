@@ -27,7 +27,12 @@ export function PrivacyAboutView({ onOpenSettings }: PrivacyAboutViewProps) {
             <a href={APP_CONFIG.links.aladhan} target="_blank" rel="noopener noreferrer">
               AlAdhan API
             </a>{' '}
-            using your selected coordinates, date, and calculation method.
+            (with{' '}
+            <a href={APP_CONFIG.links.ummahApi} target="_blank" rel="noopener noreferrer">
+              UmmahAPI
+            </a>{' '}
+            and on-device astronomical calculation fallback) using your selected coordinates, date,
+            and calculation method.
           </li>
           <li>
             <strong>City search &amp; GPS lookup:</strong> City autocomplete uses{' '}

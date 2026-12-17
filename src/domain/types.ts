@@ -39,6 +39,7 @@ export interface SavedLocation {
   name: string;
   region?: string;
   country?: string;
+  countryCode?: string;
   displayName: string;
   latitude: number;
   longitude: number;
@@ -66,6 +67,9 @@ export interface UserSettings {
 export interface ScheduleQueryParams {
   latitude: number;
   longitude: number;
+  countryCode?: string;
+  country?: string;
+  timezone?: string;
   calculationMethod: CalculationMethodSetting;
   shafaq: ShafaqOption;
   asrSchool: AsrSchool;
@@ -108,6 +112,7 @@ export interface ScheduleMeta {
   school: string;
   latitudeAdjustmentMethod: string;
   midnightMode: string;
+  providerSource?: 'aladhan' | 'ummahapi' | 'local';
 }
 
 export interface RawPrayerDay {
@@ -179,13 +184,21 @@ export interface NightIntervalAnalysis {
   hasLocalOffsets?: boolean;
 }
 
-export type FreshnessState = 'live' | 'cached' | 'offline-cached' | 'adjusted' | 'error' | 'offline-empty';
+export type FreshnessState =
+  | 'live'
+  | 'cached'
+  | 'offline-cached'
+  | 'offline-local'
+  | 'adjusted'
+  | 'error'
+  | 'offline-empty';
 
 export interface GeocodingPlace {
   id: string;
   name: string;
   region?: string;
   country?: string;
+  countryCode?: string;
   displayName: string;
   latitude: number;
   longitude: number;

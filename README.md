@@ -10,7 +10,8 @@ A calm, privacy-conscious, timezone-accurate prayer times Progressive Web App (P
 ## Features
 
 - **Timezone-correct prayer engine:** Computes "now," calendar dates, midnight rollovers, active prayer windows, and countdowns strictly in the selected location's IANA timezone using ISO-8601 timestamps with explicit offsets (handling DST transitions and post-Isha next-day Fajr accurately).
-- **Verified calculation methods:** Supports **Automatic** (omits method override so the provider selects its regional default and confirms the returned authority in metadata) plus 23 verified AlAdhan calculation authorities, Standard/Hanafi Asr schools, Shafaq options for Moonsighting Committee, and high-latitude rules.
+- **Verified calculation methods:** Supports **Automatic** (deterministic regional authority mapping with a hard India/Bangladesh/Pakistan → Karachi guarantee, passed explicitly on every request) plus 23 verified AlAdhan calculation authorities, Standard/Hanafi Asr schools, Shafaq options for Moonsighting Committee, and high-latitude rules.
+- **4-Tier Outage & Offline Resilience:** Serves Tier 1 IndexedDB cache, fails over fast across Tier 2 AlAdhan primary + mirrors (`3.5s` timeout), falls back to Tier 3 independent [UmmahAPI](https://ummahapi.com/prayer-times) (`4s` timeout), and guarantees zero-failure Tier 4 on-device astronomical calculation via [`adhan`](https://github.com/batoulapps/adhan-js) + offline timezone lookup.
 - **Night & Tahajjud breakdown:** Computes Maghrib-to-Fajr thirds and midpoint from exact underlying durations without premature integer truncation or artificial gaps.
 - **Monthly Calendar & Exports:** Browse any month/year/leap-year timetable, inspect individual dates cleanly, and export verified CSV or iCalendar (`.ics`) files reflecting any local offsets.
 - **Local Qibla Direction:** Calculates spherical great-circle bearing and distance to the Kaaba locally with an accessible True North reference dial and optional user-initiated device compass enhancement.
@@ -98,7 +99,7 @@ By default:
 - You can configure `VITE_CUSTOM_GEOCODER_URL` for any self-hosted `/search` and `/reverse` JSON service.
 
 ### Updating Prayer API Providers & Cache Schemas
-- **API transport & schemas:** Update [`src/api/aladhanClient.ts`](src/api/aladhanClient.ts) and [`src/api/aladhanSchemas.ts`](src/api/aladhanSchemas.ts) to map new provider responses into `RawPrayerDay`.
+- **API transport & schemas:** Update [`src/api/aladhanClient.ts`](src/api/aladhanClient.ts), [`src/api/aladhanSchemas.ts`](src/api/aladhanSchemas.ts), [`src/api/ummahApiClient.ts`](src/api/ummahApiClient.ts), [`src/domain/offlinePrayerEngine.ts`](src/domain/offlinePrayerEngine.ts), and [`src/services/scheduleService.ts`](src/services/scheduleService.ts) to manage the 4-tier schedule cascade and `RawPrayerDay` normalization.
 - **Settings schema:** Bump `SETTINGS_VERSION` and extend `migrateAndValidateSettings` in [`src/storage/settingsStorage.ts`](src/storage/settingsStorage.ts).
 - **IndexedDB schema:** Bump `DB_VERSION` in [`src/storage/prayerDatabase.ts`](src/storage/prayerDatabase.ts) and update `onupgradeneeded` safely without deleting user settings in `localStorage`.
 
@@ -114,7 +115,7 @@ By default:
 
 ## Attributions
 
-- Prayer calculations: [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api)
+- Prayer calculations: [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api), [UmmahAPI](https://ummahapi.com/prayer-times), and [`adhan`](https://github.com/batoulapps/adhan-js) (on-device fallback)
 - Geocoding data: [Open-Meteo Geocoding / GeoNames](https://open-meteo.com/en/docs/geocoding-api) (CC BY 4.0) & [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)
 - Self-hosted fonts: Newsreader, Plus Jakarta Sans, and JetBrains Mono (Fontsource, SIL OFL 1.1)
 - Icons: Lucide Icons (ISC License)

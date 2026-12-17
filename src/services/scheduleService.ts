@@ -3,6 +3,14 @@ import {
   fetchMonthlyPrayerSchedule,
 } from '../api/aladhanClient';
 import { ApiError } from '../api/httpClient';
+import {
+  fetchSecondaryDailyPrayerSchedule,
+  fetchSecondaryMonthlyPrayerSchedule,
+} from '../api/ummahApiClient';
+import {
+  computeLocalMonthlyPrayerSchedule,
+  computeLocalPrayerDay,
+} from '../domain/offlinePrayerEngine';
 import { validateAndBuildPrayerDay } from '../domain/schedule';
 import type {
   PrayerOffsets,
@@ -14,10 +22,8 @@ import type {
 import {
   buildDailyCacheKey,
   buildMonthlyCacheKey,
-  buildSettingsSignature,
 } from '../storage/cacheKeys';
 import {
-  findLatestMatchingDailyFallback,
   getCachedDailySchedule,
   getCachedMonthlySchedule,
   putCachedDailySchedule,
@@ -33,6 +39,7 @@ export type ScheduleLoadKind =
   | 'live'
   | 'cached'
   | 'offline-cached'
+  | 'offline-local'
   | 'older-fallback'
   | 'error';
 
@@ -47,14 +54,16 @@ export interface DailyBundleResult {
   fetchedAtMs: number | null;
   refreshErrorMessage?: string;
   isOffline: boolean;
+  providerSource?: 'aladhan' | 'ummahapi' | 'local';
 }
 
 export interface MonthlyBundleResult {
-  kind: 'live' | 'cached' | 'offline-cached' | 'error';
+  kind: 'live' | 'cached' | 'offline-cached' | 'offline-local' | 'error';
   days: ValidatedPrayerDay[];
   fetchedAtMs: number | null;
   refreshErrorMessage?: string;
   isOffline: boolean;
+  providerSource?: 'aladhan' | 'ummahapi' | 'local';
 }
 
 function getNavigatorOffline(): boolean {
@@ -103,9 +112,33 @@ async function readBestCachedDay(
   return cachedFromMonth ? { data: cachedFromMonth.day, fetchedAtMs: cachedFromMonth.fetchedAtMs } : null;
 }
 
+function tryComputeLocalDay(
+  dateKey: string,
+  params: ScheduleQueryParams,
+  preferredTimezone?: string,
+): RawPrayerDay | null {
+  try {
+    return computeLocalPrayerDay(dateKey, params, preferredTimezone);
+  } catch {
+    return null;
+  }
+}
+
+function tryComputeLocalMonth(
+  year: number,
+  month: number,
+  params: ScheduleQueryParams,
+): RawPrayerDay[] | null {
+  try {
+    return computeLocalMonthlyPrayerSchedule(year, month, params);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Instant cache-only snapshot loader (zero network calls) so UI renders existing
- * cached or older saved timings immediately even when all APIs time out or hang.
+ * exact cached timings immediately even while background API refresh is in flight.
  */
 export async function loadCachedTodayBundleSnapshot(options: {
   location: SavedLocation;
@@ -133,23 +166,7 @@ export async function loadCachedTodayBundleSnapshot(options: {
   }
 
   if (!todayCached) {
-    const prefix = `day|${queryParams.latitude.toFixed(4)},${queryParams.longitude.toFixed(4)}|`;
-    const suffix = `|${buildSettingsSignature(queryParams)}`;
-    const older = await findLatestMatchingDailyFallback(prefix, suffix, todayDateKey);
-    if (!older) return null;
-    const builtOlder = validateAndBuildPrayerDay(older.data, offsets);
-    if (!builtOlder.ok) return null;
-    return {
-      kind: 'older-fallback',
-      timezone: builtOlder.day.meta.timezone,
-      todayDateKey: getLocationDateKey(nowMs, builtOlder.day.meta.timezone),
-      yesterday: null,
-      today: null,
-      tomorrow: null,
-      olderFallbackDay: builtOlder.day,
-      fetchedAtMs: older.fetchedAtMs,
-      isOffline,
-    };
+    return null;
   }
 
   const builtToday = validateAndBuildPrayerDay(todayCached.data, offsets);
@@ -185,6 +202,7 @@ export async function loadCachedTodayBundleSnapshot(options: {
     olderFallbackDay: null,
     fetchedAtMs: todayCached.fetchedAtMs,
     isOffline,
+    providerSource: validatedToday.meta.providerSource ?? 'aladhan',
   };
 }
 
@@ -205,70 +223,118 @@ export async function loadCachedMonthlyBundleSnapshot(options: {
     days,
     fetchedAtMs: cached.fetchedAtMs,
     isOffline: getNavigatorOffline(),
+    providerSource: days[0]?.meta.providerSource ?? 'aladhan',
   };
+}
+
+interface SingleDayOutcome {
+  day: RawPrayerDay | null;
+  fromLive: boolean;
+  fromLocalEngine: boolean;
+  providerSource?: 'aladhan' | 'ummahapi' | 'local';
+  aladhanFailed: boolean;
+  fetchedAtMs: number | null;
+  error?: unknown;
 }
 
 async function resolveSingleDay(
   dateKey: string,
   params: ScheduleQueryParams,
+  preferredTimezone: string | undefined,
   forceRefresh: boolean,
   signal?: AbortSignal,
-  cacheOnly = false,
-): Promise<{
-  day: RawPrayerDay | null;
-  fromLive: boolean;
-  fetchedAtMs: number | null;
-  error?: unknown;
-}> {
+  options: { cacheOrLocalOnly?: boolean; skipAladhan?: boolean } = {},
+): Promise<SingleDayOutcome> {
+  const { cacheOrLocalOnly = false, skipAladhan = false } = options;
   const cacheKey = buildDailyCacheKey(dateKey, params);
-  const cached = await getCachedDailySchedule(cacheKey);
-  const cachedFromMonth = cached ? null : await findDayInCachedMonth(dateKey, params);
-  const bestCached = cached
-    ? { data: cached.data, fetchedAtMs: cached.fetchedAtMs }
-    : cachedFromMonth
-      ? { data: cachedFromMonth.day, fetchedAtMs: cachedFromMonth.fetchedAtMs }
-      : null;
+  const bestCached = await readBestCachedDay(dateKey, params);
 
-  // Serve cached immediately when offline OR when an outage was already detected for Today
-  if ((cacheOnly || (getNavigatorOffline() && !forceRefresh)) && bestCached) {
-    return {
-      day: bestCached.data,
-      fromLive: false,
-      fetchedAtMs: bestCached.fetchedAtMs,
-    };
-  }
-  if (cacheOnly) {
-    return { day: null, fromLive: false, fetchedAtMs: null };
-  }
-
-  try {
-    const live = await fetchDailyPrayerSchedule(dateKey, params, signal);
-    const now = Date.now();
-    await putCachedDailySchedule(cacheKey, live, now);
-    return {
-      day: live,
-      fromLive: true,
-      fetchedAtMs: now,
-    };
-  } catch (err) {
-    if (err instanceof ApiError && err.category === 'aborted') {
-      throw err;
-    }
+  const fallbackToCacheOrLocal = (err?: unknown, aladhanFailed = false): SingleDayOutcome => {
     if (bestCached) {
       return {
         day: bestCached.data,
         fromLive: false,
+        fromLocalEngine: false,
+        providerSource: bestCached.data.meta.providerSource ?? 'aladhan',
+        aladhanFailed,
         fetchedAtMs: bestCached.fetchedAtMs,
+        error: err,
+      };
+    }
+    const localDay = tryComputeLocalDay(dateKey, params, preferredTimezone);
+    if (localDay) {
+      return {
+        day: localDay,
+        fromLive: false,
+        fromLocalEngine: true,
+        providerSource: 'local',
+        aladhanFailed,
+        fetchedAtMs: null,
         error: err,
       };
     }
     return {
       day: null,
       fromLive: false,
+      fromLocalEngine: false,
+      aladhanFailed,
       fetchedAtMs: null,
       error: err,
     };
+  };
+
+  if (cacheOrLocalOnly || (getNavigatorOffline() && !forceRefresh)) {
+    return fallbackToCacheOrLocal(undefined, false);
   }
+
+  let aladhanFailed = skipAladhan;
+  let lastError: unknown;
+
+  // Tier 2: AlAdhan primary + mirrors (short timeout, fail-fast)
+  if (!skipAladhan) {
+    try {
+      const live = await fetchDailyPrayerSchedule(dateKey, params, signal);
+      const now = Date.now();
+      await putCachedDailySchedule(cacheKey, live, now);
+      return {
+        day: live,
+        fromLive: true,
+        fromLocalEngine: false,
+        providerSource: 'aladhan',
+        aladhanFailed: false,
+        fetchedAtMs: now,
+      };
+    } catch (err) {
+      if (err instanceof ApiError && err.category === 'aborted') {
+        throw err;
+      }
+      aladhanFailed = true;
+      lastError = err;
+    }
+  }
+
+  // Tier 3: Independent free secondary API (UmmahAPI)
+  try {
+    const secondaryLive = await fetchSecondaryDailyPrayerSchedule(dateKey, params, signal);
+    const now = Date.now();
+    await putCachedDailySchedule(cacheKey, secondaryLive, now);
+    return {
+      day: secondaryLive,
+      fromLive: true,
+      fromLocalEngine: false,
+      providerSource: 'ummahapi',
+      aladhanFailed,
+      fetchedAtMs: now,
+    };
+  } catch (err) {
+    if (err instanceof ApiError && err.category === 'aborted') {
+      throw err;
+    }
+    lastError = err;
+  }
+
+  // Tier 1 (Cache) or Tier 4 (On-device adhan calculation)
+  return fallbackToCacheOrLocal(lastError, aladhanFailed);
 }
 
 export async function loadTodayScheduleBundle(options: {
@@ -293,10 +359,16 @@ export async function loadTodayScheduleBundle(options: {
     location.timezone && isValidTimezone(location.timezone) ? location.timezone : 'UTC';
   let todayDateKey = getLocationDateKey(nowMs, timezone);
 
-  // Step 1: Resolve initial today candidate
-  let todayOutcome = await resolveSingleDay(todayDateKey, queryParams, forceRefresh, signal);
+  // Step 1: Resolve today via Tier 2 -> Tier 3 -> Tier 1 -> Tier 4
+  let todayOutcome = await resolveSingleDay(
+    todayDateKey,
+    queryParams,
+    location.timezone,
+    forceRefresh,
+    signal,
+  );
 
-  // Check if provider returned a different real IANA timezone for this location (first load or unknown zone)
+  // Auto-correct requested calendar date if resolved location timezone puts `nowMs` on another day
   if (todayOutcome.day && isValidTimezone(todayOutcome.day.meta.timezone)) {
     const resolvedTz = todayOutcome.day.meta.timezone;
     const actualTodayKey = getLocationDateKey(nowMs, resolvedTz);
@@ -304,35 +376,22 @@ export async function loadTodayScheduleBundle(options: {
       timezone = resolvedTz;
       if (actualTodayKey !== todayDateKey) {
         todayDateKey = actualTodayKey;
-        todayOutcome = await resolveSingleDay(todayDateKey, queryParams, forceRefresh, signal);
+        todayOutcome = await resolveSingleDay(
+          todayDateKey,
+          queryParams,
+          timezone,
+          forceRefresh,
+          signal,
+          {
+            cacheOrLocalOnly: !todayOutcome.fromLive && Boolean(todayOutcome.error),
+            skipAladhan: todayOutcome.aladhanFailed,
+          },
+        );
       }
     }
   }
 
-  // Step 2: If today could not be loaded at all, look for an older cached day matching exact coordinates + settings
   if (!todayOutcome.day) {
-    const prefix = `day|${queryParams.latitude.toFixed(4)},${queryParams.longitude.toFixed(4)}|`;
-    const suffix = `|${buildSettingsSignature(queryParams)}`;
-    const older = await findLatestMatchingDailyFallback(prefix, suffix, todayDateKey);
-
-    if (older) {
-      const builtOlder = validateAndBuildPrayerDay(older.data, offsets);
-      if (builtOlder.ok) {
-        return {
-          kind: 'older-fallback',
-          timezone: builtOlder.day.meta.timezone,
-          todayDateKey: getLocationDateKey(nowMs, builtOlder.day.meta.timezone),
-          yesterday: null,
-          today: null,
-          tomorrow: null,
-          olderFallbackDay: builtOlder.day,
-          fetchedAtMs: older.fetchedAtMs,
-          refreshErrorMessage: toFriendlyErrorMessage(todayOutcome.error),
-          isOffline,
-        };
-      }
-    }
-
     return {
       kind: 'error',
       timezone,
@@ -360,6 +419,7 @@ export async function loadTodayScheduleBundle(options: {
       fetchedAtMs: todayOutcome.fetchedAtMs,
       refreshErrorMessage: builtToday.error,
       isOffline,
+      providerSource: todayOutcome.providerSource,
     };
   }
 
@@ -367,15 +427,17 @@ export async function loadTodayScheduleBundle(options: {
   timezone = validatedToday.meta.timezone;
 
   const todayOutage = !todayOutcome.fromLive && Boolean(todayOutcome.error);
+  const skipAladhan = todayOutcome.aladhanFailed;
 
-  // Step 3: Resolve tomorrow (required for post-Isha Fajr and tonight's Night interval)
+  // Step 2: Resolve tomorrow (required for post-Isha Fajr and tonight's Night & Tahajjud interval)
   const tomorrowDateKey = shiftDateKey(todayDateKey, 1, timezone);
   const tomorrowOutcome = await resolveSingleDay(
     tomorrowDateKey,
     queryParams,
+    timezone,
     forceRefresh,
     signal,
-    todayOutage,
+    { cacheOrLocalOnly: todayOutage, skipAladhan },
   );
   let validatedTomorrow: ValidatedPrayerDay | null = null;
   if (tomorrowOutcome.day) {
@@ -385,16 +447,17 @@ export async function loadTodayScheduleBundle(options: {
     }
   }
 
-  // Step 4: If currently pre-Fajr overnight (or within +60m positive offset window), resolve yesterday
+  // Step 3: If currently pre-Fajr overnight (or within +60m positive offset window), resolve yesterday
   let validatedYesterday: ValidatedPrayerDay | null = null;
   if (nowMs < validatedToday.instantsMs.Fajr + 60 * 60_000) {
     const yesterdayDateKey = shiftDateKey(todayDateKey, -1, timezone);
     const yesterdayOutcome = await resolveSingleDay(
       yesterdayDateKey,
       queryParams,
+      timezone,
       forceRefresh,
       signal,
-      todayOutage,
+      { cacheOrLocalOnly: todayOutage, skipAladhan },
     );
     if (yesterdayOutcome.day) {
       const builtYesterday = validateAndBuildPrayerDay(yesterdayOutcome.day, offsets);
@@ -407,6 +470,8 @@ export async function loadTodayScheduleBundle(options: {
   let kind: ScheduleLoadKind;
   if (todayOutcome.fromLive) {
     kind = 'live';
+  } else if (todayOutcome.fromLocalEngine) {
+    kind = 'offline-local';
   } else if (isOffline) {
     kind = 'offline-cached';
   } else {
@@ -426,6 +491,7 @@ export async function loadTodayScheduleBundle(options: {
     fetchedAtMs: todayOutcome.fetchedAtMs,
     refreshErrorMessage: surfaceError ? toFriendlyErrorMessage(surfaceError) : undefined,
     isOffline: todayOutcome.fromLive ? false : isOffline,
+    providerSource: todayOutcome.providerSource,
   };
 }
 
@@ -442,57 +508,101 @@ export async function loadMonthlyScheduleBundle(options: {
   const cacheKey = buildMonthlyCacheKey(year, month, queryParams);
   const cached = await getCachedMonthlySchedule(cacheKey);
 
-  if (isOffline && cached && !forceRefresh) {
-    const validatedDays = buildValidDays(cached.data, offsets);
-    return {
-      kind: 'offline-cached',
-      days: validatedDays,
-      fetchedAtMs: cached.fetchedAtMs,
-      isOffline: true,
-    };
-  }
-
-  try {
-    const liveDays = await fetchMonthlyPrayerSchedule(year, month, queryParams, signal);
-    const now = Date.now();
-    await putCachedMonthlySchedule(cacheKey, liveDays, now);
-    const validatedDays = buildValidDays(liveDays, offsets);
-    if (validatedDays.length === 0) {
-      return {
-        kind: 'error',
-        days: [],
-        fetchedAtMs: now,
-        refreshErrorMessage: 'Monthly schedule contained unusable timing entries.',
-        isOffline,
-      };
-    }
-    return {
-      kind: 'live',
-      days: validatedDays,
-      fetchedAtMs: now,
-      isOffline,
-    };
-  } catch (err) {
-    if (err instanceof ApiError && err.category === 'aborted') {
-      throw err;
-    }
+  const fallbackMonthly = (err?: unknown): MonthlyBundleResult => {
     if (cached) {
       return {
         kind: isOffline ? 'offline-cached' : 'cached',
         days: buildValidDays(cached.data, offsets),
         fetchedAtMs: cached.fetchedAtMs,
-        refreshErrorMessage: toFriendlyErrorMessage(err),
+        refreshErrorMessage: err ? toFriendlyErrorMessage(err) : undefined,
         isOffline,
+        providerSource: cached.data[0]?.meta.providerSource ?? 'aladhan',
       };
     }
+
+    const localDays = tryComputeLocalMonth(year, month, queryParams);
+    if (localDays) {
+      const validatedLocal = buildValidDays(localDays, offsets);
+      if (validatedLocal.length > 0) {
+        return {
+          kind: 'offline-local',
+          days: validatedLocal,
+          fetchedAtMs: null,
+          refreshErrorMessage: err ? toFriendlyErrorMessage(err) : undefined,
+          isOffline,
+          providerSource: 'local',
+        };
+      }
+    }
+
     return {
       kind: 'error',
       days: [],
       fetchedAtMs: null,
-      refreshErrorMessage: toFriendlyErrorMessage(err),
+      refreshErrorMessage: err ? toFriendlyErrorMessage(err) : 'Monthly schedule unavailable.',
       isOffline,
     };
+  };
+
+  if (isOffline && !forceRefresh) {
+    return fallbackMonthly();
   }
+
+  let lastError: unknown;
+
+  // Tier 2: AlAdhan primary + mirrors
+  try {
+    const liveDays = await fetchMonthlyPrayerSchedule(year, month, queryParams, signal);
+    const now = Date.now();
+    await putCachedMonthlySchedule(cacheKey, liveDays, now);
+    const validatedDays = buildValidDays(liveDays, offsets);
+    if (validatedDays.length > 0) {
+      return {
+        kind: 'live',
+        days: validatedDays,
+        fetchedAtMs: now,
+        isOffline,
+        providerSource: 'aladhan',
+      };
+    }
+    lastError = new Error('Monthly schedule contained unusable timing entries.');
+  } catch (err) {
+    if (err instanceof ApiError && err.category === 'aborted') {
+      throw err;
+    }
+    lastError = err;
+  }
+
+  // Tier 3: Independent free secondary API (UmmahAPI)
+  try {
+    const secondaryDays = await fetchSecondaryMonthlyPrayerSchedule(
+      year,
+      month,
+      queryParams,
+      signal,
+    );
+    const now = Date.now();
+    await putCachedMonthlySchedule(cacheKey, secondaryDays, now);
+    const validatedDays = buildValidDays(secondaryDays, offsets);
+    if (validatedDays.length > 0) {
+      return {
+        kind: 'live',
+        days: validatedDays,
+        fetchedAtMs: now,
+        isOffline,
+        providerSource: 'ummahapi',
+      };
+    }
+    lastError = new Error('Secondary monthly schedule contained unusable timing entries.');
+  } catch (err) {
+    if (err instanceof ApiError && err.category === 'aborted') {
+      throw err;
+    }
+    lastError = err;
+  }
+
+  // Tier 1 (Cache) or Tier 4 (Local adhan engine)
+  return fallbackMonthly(lastError);
 }
 
 function buildValidDays(rawDays: RawPrayerDay[], offsets: PrayerOffsets): ValidatedPrayerDay[] {

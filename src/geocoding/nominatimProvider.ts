@@ -16,6 +16,7 @@ const NominatimAddressSchema = z
     state: z.string().optional(),
     region: z.string().optional(),
     country: z.string().optional(),
+    country_code: z.string().optional(),
   })
   .loose();
 
@@ -86,11 +87,13 @@ function mapNominatimItem(item: z.infer<typeof NominatimItemSchema>): GeocodingP
   }
 
   const parts = extractPlaceParts(item);
+  const countryCode = item.address?.country_code?.trim().toUpperCase() || undefined;
   return {
     id: `nom-${String(item.place_id)}`,
     name: parts.name,
     region: parts.region,
     country: parts.country,
+    countryCode,
     displayName: parts.displayName,
     latitude,
     longitude,

@@ -145,7 +145,8 @@ export function TodayView({
       })
     : null;
 
-  const freshnessBadge = getFreshnessBadge(displayDay.hasLocalOffsets);
+  const isOfflineLocal = bundle.kind === 'offline-local';
+  const freshnessBadges = getFreshnessBadges(displayDay.hasLocalOffsets, isOfflineLocal);
 
   const regionParts = [settings.location.region, settings.location.country].filter(Boolean);
   const regionWithDefault =
@@ -176,9 +177,11 @@ export function TodayView({
         : night.nightStartMs
       : undefined;
 
-  const isOfflineState = !isOnline || bundle.isOffline || bundle.kind === 'offline-cached';
+  const isOfflineState =
+    !isOfflineLocal && (!isOnline || bundle.isOffline || bundle.kind === 'offline-cached');
   const showStatusBanner =
-    isOlderFallbackOnly || isOfflineState || Boolean(bundle.refreshErrorMessage);
+    !isOfflineLocal &&
+    (isOlderFallbackOnly || isOfflineState || Boolean(bundle.refreshErrorMessage));
 
   const formatSavedMoment = (ms: number): string => {
     const timePart = formatTimeInZone(ms, tz, settings.timeFormat);
@@ -264,9 +267,13 @@ export function TodayView({
                 ? `${displayDay.gregorian.weekdayEn}, ${displayDay.readableDate}`
                 : `${locationNowDate} · ${locationClock}`}
             </p>
-            {freshnessBadge && (
-              <span className={`badge ${freshnessBadge.className}`}>
-                {freshnessBadge.label}
+            {freshnessBadges.length > 0 && (
+              <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '6px' }}>
+                {freshnessBadges.map((badge) => (
+                  <span key={badge.label} className={`badge ${badge.className}`}>
+                    {badge.label}
+                  </span>
+                ))}
               </span>
             )}
           </div>
@@ -518,11 +525,16 @@ export function TodayView({
   );
 }
 
-function getFreshnessBadge(
+function getFreshnessBadges(
   hasLocalOffsets: boolean,
-): { label: string; className: string } | null {
-  if (hasLocalOffsets) {
-    return { label: 'Adjusted', className: 'badge-neutral' };
+  isOfflineLocal: boolean,
+): Array<{ label: string; className: string }> {
+  const badges: Array<{ label: string; className: string }> = [];
+  if (isOfflineLocal) {
+    badges.push({ label: 'Offline calculation', className: 'badge-neutral' });
   }
-  return null;
+  if (hasLocalOffsets) {
+    badges.push({ label: 'Adjusted', className: 'badge-neutral' });
+  }
+  return badges;
 }

@@ -1,4 +1,5 @@
 import { APP_CONFIG } from '../config/appConfig';
+import { resolveEffectiveCalculationMethod } from '../domain/methods';
 import type { RawPrayerDay, ScheduleQueryParams } from '../domain/types';
 import { toAladhanDateParam } from '../time/prayerTime';
 import { ApiError, httpGetJson } from './httpClient';
@@ -16,11 +17,10 @@ function buildAladhanSearchParams(params: ScheduleQueryParams): URLSearchParams 
   searchParams.set('school', String(params.asrSchool));
   searchParams.set('iso8601', 'true');
 
-  if (params.calculationMethod !== 'auto') {
-    searchParams.set('method', String(params.calculationMethod));
-    if (params.calculationMethod === 15) {
-      searchParams.set('shafaq', params.shafaq);
-    }
+  const resolvedMethod = resolveEffectiveCalculationMethod(params);
+  searchParams.set('method', String(resolvedMethod));
+  if (resolvedMethod === 15) {
+    searchParams.set('shafaq', params.shafaq);
   }
 
   if (params.highLatitudeMethod !== 'auto') {
@@ -81,12 +81,11 @@ async function fetchAladhanWithMirrors(
     const base = bases[i];
     if (!base) continue;
     const url = buildAladhanUrl(base, pathSegments, params);
-    const maxRetries = i === 0 ? APP_CONFIG.api.maxRetries : 0;
     try {
       return await httpGetJson({
         url,
-        timeoutMs: APP_CONFIG.api.timeoutMs,
-        maxRetries,
+        timeoutMs: APP_CONFIG.api.aladhanTimeoutMs,
+        maxRetries: 0,
         signal,
       });
     } catch (err) {

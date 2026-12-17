@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_PRAYER_OFFSETS } from '../domain/methods';
+import { DEFAULT_PRAYER_OFFSETS, resolveEffectiveCalculationMethod } from '../domain/methods';
 import { validateAndBuildPrayerDay } from '../domain/schedule';
 import {
   loadCachedMonthlyBundleSnapshot,
@@ -53,6 +53,10 @@ export function useTodayScheduleQuery(options: {
   const queryClient = useQueryClient();
   const forceNextRef = useRef(false);
 
+  const effectiveMethod = resolveEffectiveCalculationMethod(queryParams);
+  const methodKey =
+    queryParams.calculationMethod === 'auto' ? `auto:${effectiveMethod}` : String(effectiveMethod);
+
   const queryKey = useMemo(
     () =>
       [
@@ -61,14 +65,14 @@ export function useTodayScheduleQuery(options: {
         location.id,
         queryParams.latitude.toFixed(4),
         queryParams.longitude.toFixed(4),
-        queryParams.calculationMethod,
-        queryParams.calculationMethod === 15 ? queryParams.shafaq : 'na',
+        methodKey,
+        effectiveMethod === 15 ? queryParams.shafaq : 'na',
         queryParams.asrSchool,
         queryParams.highLatitudeMethod,
         queryParams.hijriOffsetDays,
         locationDateKey,
       ] as const,
-    [location.id, queryParams, locationDateKey],
+    [location.id, queryParams, methodKey, effectiveMethod, locationDateKey],
   );
 
   const cacheQuery = useQuery({
@@ -125,7 +129,7 @@ export function useTodayScheduleQuery(options: {
     }
     const resolvedDay = data.today ?? data.olderFallbackDay;
     const tz = resolvedDay?.meta.timezone;
-    if (tz && tz !== location.timezone) {
+    if (tz && tz !== 'UTC' && tz !== 'Etc/GMT' && tz !== location.timezone) {
       onResolvedTimezone(
         location.id,
         queryParams.latitude,
@@ -259,6 +263,10 @@ export function useMonthlyScheduleQuery(options: {
   const { year, month, queryParams, offsets } = options;
   const queryClient = useQueryClient();
 
+  const effectiveMethod = resolveEffectiveCalculationMethod(queryParams);
+  const methodKey =
+    queryParams.calculationMethod === 'auto' ? `auto:${effectiveMethod}` : String(effectiveMethod);
+
   const queryKey = useMemo(
     () =>
       [
@@ -268,13 +276,13 @@ export function useMonthlyScheduleQuery(options: {
         month,
         queryParams.latitude.toFixed(4),
         queryParams.longitude.toFixed(4),
-        queryParams.calculationMethod,
-        queryParams.calculationMethod === 15 ? queryParams.shafaq : 'na',
+        methodKey,
+        effectiveMethod === 15 ? queryParams.shafaq : 'na',
         queryParams.asrSchool,
         queryParams.highLatitudeMethod,
         queryParams.hijriOffsetDays,
       ] as const,
-    [year, month, queryParams],
+    [year, month, queryParams, methodKey, effectiveMethod],
   );
 
   const cacheQuery = useQuery({

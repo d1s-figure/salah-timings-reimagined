@@ -67,6 +67,7 @@ export const RawPrayerDaySchema: z.ZodType<RawPrayerDay> = z.object({
     school: z.string(),
     latitudeAdjustmentMethod: z.string(),
     midnightMode: z.string(),
+    providerSource: z.enum(['aladhan', 'ummahapi', 'local']).optional(),
   }),
 });
 
@@ -87,6 +88,7 @@ const GeocodingPlaceSchema: z.ZodType<GeocodingPlace> = z.object({
   name: z.string().min(1),
   region: z.string().optional(),
   country: z.string().optional(),
+  countryCode: z.string().optional(),
   displayName: z.string().min(1),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),

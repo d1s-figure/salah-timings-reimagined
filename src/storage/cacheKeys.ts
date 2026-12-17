@@ -1,13 +1,33 @@
+import { resolveEffectiveCalculationMethod } from '../domain/methods';
 import type { ScheduleQueryParams } from '../domain/types';
 
 function formatCoord(value: number): string {
   return value.toFixed(4);
 }
 
-export function buildSettingsSignature(params: Omit<ScheduleQueryParams, 'latitude' | 'longitude'>): string {
-  const shafaqPart = params.calculationMethod === 15 ? params.shafaq : 'na';
+type SettingsSignatureInput = Pick<
+  ScheduleQueryParams,
+  'calculationMethod' | 'shafaq' | 'asrSchool' | 'highLatitudeMethod' | 'hijriOffsetDays'
+> &
+  Partial<Pick<ScheduleQueryParams, 'latitude' | 'longitude' | 'countryCode' | 'country' | 'timezone'>>;
+
+export function buildSettingsSignature(params: SettingsSignatureInput): string {
+  const effectiveMethod =
+    params.calculationMethod !== 'auto'
+      ? params.calculationMethod
+      : resolveEffectiveCalculationMethod({
+          calculationMethod: 'auto',
+          latitude: params.latitude ?? 0,
+          longitude: params.longitude ?? 0,
+          countryCode: params.countryCode,
+          country: params.country,
+          timezone: params.timezone,
+        });
+  const methodTag =
+    params.calculationMethod === 'auto' ? `auto:${effectiveMethod}` : String(effectiveMethod);
+  const shafaqPart = effectiveMethod === 15 ? params.shafaq : 'na';
   return [
-    `m:${params.calculationMethod}`,
+    `m:${methodTag}`,
     `sh:${shafaqPart}`,
     `sc:${params.asrSchool}`,
     `hl:${params.highLatitudeMethod}`,

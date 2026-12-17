@@ -161,6 +161,7 @@ export function mapAladhanDayToRawPrayerDay(payload: AladhanDayPayload): RawPray
       school: meta.school,
       latitudeAdjustmentMethod: meta.latitudeAdjustmentMethod,
       midnightMode: meta.midnightMode,
+      providerSource: 'aladhan',
     },
   };
 }

@@ -399,12 +399,14 @@ describe('Salah Clock UI integration & security checks', () => {
     settingsRender.unmount();
 
     const deferred: { resolve: ((res: Response) => void) | null } = { resolve: null };
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
-      () =>
-        new Promise<Response>((resolve) => {
-          deferred.resolve = resolve;
-        }),
-    );
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            deferred.resolve = resolve;
+          }),
+      )
+      .mockResolvedValue(new Response('', { status: 503 }));
 
     const { putCachedMonthlySchedule } = await import('../storage/prayerDatabase');
     const { buildMonthlyCacheKey } = await import('../storage/cacheKeys');
@@ -487,5 +489,61 @@ describe('Salah Clock UI integration & security checks', () => {
       expect(screen.getByText(/Showing cached monthly schedule/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/^Cached$/)).not.toBeInTheDocument();
+  });
+
+  it('passes method=1 explicitly for Silchar and falls back to offline calculation without error screen when all APIs fail', async () => {
+    const requestedMethodParams: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('geocoding-api.open-meteo.com')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 1256287,
+                  name: 'Silchar',
+                  latitude: 24.8333,
+                  longitude: 92.7789,
+                  admin1: 'Assam',
+                  country: 'India',
+                  country_code: 'IN',
+                  feature_code: 'PPL',
+                  timezone: 'Asia/Kolkata',
+                  population: 178865,
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('aladhan') || url.includes('islamic.network') || url.includes('alislam.ru')) {
+        const parsed = new URL(url);
+        const m = parsed.searchParams.get('method');
+        if (m) requestedMethodParams.push(m);
+      }
+      return Promise.resolve(new Response('down', { status: 503 }));
+    });
+
+    const user = userEvent.setup();
+    renderApp();
+
+    const searchBox = screen.getByLabelText(/Search for a city or town/i);
+    await user.type(searchBox, 'Silchar');
+    await waitFor(() => {
+      expect(screen.getByText(/Silchar, Assam, India/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /Silchar, Assam, India/i }));
+
+    // All remote prayer APIs returned 503 on fresh cache -> Tier 4 offline calculation renders immediately with zero error screen
+    await waitFor(() => {
+      expect(screen.getByText('Offline calculation')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('heading', { name: /Today's Prayer Times/i })).toBeInTheDocument();
+    expect(screen.getByText(/University of Islamic Sciences, Karachi · Hanafi/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Night & Tahajjud/i })).toBeInTheDocument();
+    expect(requestedMethodParams.length).toBeGreaterThan(0);
+    expect(requestedMethodParams.every((m) => m === '1')).toBe(true);
   });
 });

@@ -50,6 +50,7 @@ export async function reverseGeocodeSafely(
   name: string;
   region?: string;
   country?: string;
+  countryCode?: string;
   displayName: string;
   reverseFailed: boolean;
 }> {
@@ -64,6 +65,7 @@ export async function reverseGeocodeSafely(
         name: cachedFirst.name,
         region: cachedFirst.region,
         country: cachedFirst.country,
+        countryCode: cachedFirst.countryCode,
         displayName: cachedFirst.displayName,
         reverseFailed: false,
       };
@@ -76,6 +78,7 @@ export async function reverseGeocodeSafely(
         name: place.name,
         region: place.region,
         country: place.country,
+        countryCode: place.countryCode,
         displayName: place.displayName,
         reverseFailed: false,
       };

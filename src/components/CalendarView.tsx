@@ -111,6 +111,9 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
             {bundleKind === 'offline-cached' && (
               <span className="badge badge-warn">Offline — saved timings</span>
             )}
+            {bundleKind === 'offline-local' && (
+              <span className="badge badge-neutral">Offline calculation</span>
+            )}
             <button
               type="button"
               className="icon-btn"
@@ -175,7 +178,9 @@ export function CalendarView({ activeTimezone, todayDateKey, nowMs }: CalendarVi
           </div>
         )}
 
-        {monthQuery.data?.refreshErrorMessage && days.length > 0 && (
+        {monthQuery.data?.refreshErrorMessage &&
+          days.length > 0 &&
+          bundleKind !== 'offline-local' && (
           <div role="status" className="status-banner status-banner-warn">
             <span>{monthQuery.data.refreshErrorMessage} Showing cached monthly schedule.</span>
             <button

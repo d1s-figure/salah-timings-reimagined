@@ -9,6 +9,8 @@ const CustomResultItemSchema = z.object({
   name: z.string().min(1),
   region: z.string().optional(),
   country: z.string().optional(),
+  countryCode: z.string().optional(),
+  country_code: z.string().optional(),
   displayName: z.string().optional(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
@@ -60,6 +62,7 @@ export class CustomHostedGeocodingProvider implements GeocodingProvider {
       name: item.name,
       region: item.region,
       country: item.country,
+      countryCode: (item.countryCode ?? item.country_code)?.trim().toUpperCase() || undefined,
       displayName:
         item.displayName ??
         [item.name, item.region, item.country].filter(Boolean).join(', '),
@@ -101,6 +104,7 @@ export class CustomHostedGeocodingProvider implements GeocodingProvider {
       name: first.name,
       region: first.region,
       country: first.country,
+      countryCode: (first.countryCode ?? first.country_code)?.trim().toUpperCase() || undefined,
       displayName:
         first.displayName ??
         [first.name, first.region, first.country].filter(Boolean).join(', '),

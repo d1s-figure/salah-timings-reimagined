@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 function buildAladhanDay(
@@ -81,15 +81,34 @@ function buildAladhanMonth(year: number, month: number, opts: Parameters<typeof 
 
 async function setupControlledNetworkMocks(
   page: Page,
-  options: { failOnMethod?: number; trackNominatim?: string[]; isOffline?: () => boolean } = {},
+  options: {
+    failOnMethod?: number;
+    failAladhan?: boolean;
+    failSecondary?: boolean;
+    trackAladhanMethods?: Array<{ url: string; method: string | null }>;
+    trackSecondaryRequests?: string[];
+    trackNominatim?: string[];
+    isOffline?: () => boolean;
+  } = {},
 ) {
-  await page.route('https://api.aladhan.com/**', async (route) => {
+  const handleAladhanRoute = async (route: Route) => {
     if (options.isOffline?.()) {
       await route.abort('internetdisconnected');
       return;
     }
     const url = new URL(route.request().url());
     const methodParam = url.searchParams.get('method');
+    options.trackAladhanMethods?.push({ url: url.toString(), method: methodParam });
+
+    if (options.failAladhan) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 503, status: 'SERVICE_UNAVAILABLE', data: 'Outage' }),
+      });
+      return;
+    }
+
     const schoolParam = url.searchParams.get('school');
     const lat = Number(url.searchParams.get('latitude') ?? '24.8167');
 
@@ -100,9 +119,17 @@ async function setupControlledNetworkMocks(
 
     const isLondon = Math.abs(lat - 51.5074) < 0.2;
     const isTokyo = Math.abs(lat - 35.6762) < 0.2;
+    const isKl = Math.abs(lat - 3.139) < 0.2;
 
-    const tz = isLondon ? 'Europe/London' : isTokyo ? 'Asia/Tokyo' : 'Asia/Kolkata';
-    const off = isLondon ? '+00:00' : isTokyo ? '+09:00' : '+05:30';
+    const tz = isLondon
+      ? 'Europe/London'
+      : isTokyo
+        ? 'Asia/Tokyo'
+        : isKl
+          ? 'Asia/Kuala_Lumpur'
+          : 'Asia/Kolkata';
+    const off = isLondon ? '+00:00' : isTokyo ? '+09:00' : isKl ? '+08:00' : '+05:30';
+    // Simulate AlAdhan server's faulty coordinate heuristic when method is omitted!
     const methodId = methodParam ? Number(methodParam) : isLondon ? 3 : 17;
     const methodName =
       methodId === 1
@@ -114,6 +141,7 @@ async function setupControlledNetworkMocks(
             : 'Jabatan Kemajuan Islam Malaysia (JAKIM)';
     const school = schoolParam === '1' ? 'HANAFI' : 'STANDARD';
     const asr = school === 'HANAFI' ? '15:02:00' : '14:11:00';
+    const fajr = methodId === 1 ? '04:35:00' : '04:26:00';
 
     const calendarMatch = /\/calendar\/(\d{4})\/(\d{1,2})/.exec(url.pathname);
     if (calendarMatch) {
@@ -122,7 +150,7 @@ async function setupControlledNetworkMocks(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(buildAladhanMonth(year, month, { timezone: tz, offset: off, methodId, methodName, school, asr })),
+        body: JSON.stringify(buildAladhanMonth(year, month, { timezone: tz, offset: off, methodId, methodName, school, fajr, asr })),
       });
       return;
     }
@@ -136,7 +164,96 @@ async function setupControlledNetworkMocks(
       body: JSON.stringify({
         code: 200,
         status: 'OK',
-        data: buildAladhanDay(dateKey, { timezone: tz, offset: off, methodId, methodName, school, asr }),
+        data: buildAladhanDay(dateKey, { timezone: tz, offset: off, methodId, methodName, school, fajr, asr }),
+      }),
+    });
+  };
+
+  await page.route('https://api.aladhan.com/**', handleAladhanRoute);
+  await page.route('https://aladhan.api.islamic.network/**', handleAladhanRoute);
+  await page.route('https://aladhan.api.alislam.ru/**', handleAladhanRoute);
+
+  await page.route('https://ummahapi.com/**', async (route) => {
+    if (options.isOffline?.()) {
+      await route.abort('internetdisconnected');
+      return;
+    }
+    const url = new URL(route.request().url());
+    options.trackSecondaryRequests?.push(url.toString());
+
+    if (options.failSecondary) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, error: 'Outage' }),
+      });
+      return;
+    }
+
+    const lat = Number(url.searchParams.get('lat') ?? '24.8333');
+    const lng = Number(url.searchParams.get('lng') ?? '92.7789');
+    const method = url.searchParams.get('method') ?? 'Karachi';
+    const madhab = url.searchParams.get('madhab') ?? 'Hanafi';
+
+    if (url.pathname.endsWith('/month')) {
+      const year = Number(url.searchParams.get('year') ?? '2026');
+      const month = Number(url.searchParams.get('month') ?? '12');
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const days = Array.from({ length: daysInMonth }, (_, idx) => {
+        const dd = String(idx + 1).padStart(2, '0');
+        const dk = `${year}-${String(month).padStart(2, '0')}-${dd}`;
+        return {
+          date: dk,
+          day: idx + 1,
+          day_name: 'Thursday',
+          prayer_datetimes: {
+            fajr: `${dk}T04:35:00+05:30`,
+            sunrise: `${dk}T05:57:00+05:30`,
+            dhuhr: `${dk}T11:16:00+05:30`,
+            asr: `${dk}T14:57:00+05:30`,
+            maghrib: `${dk}T16:33:00+05:30`,
+            isha: `${dk}T17:54:00+05:30`,
+          },
+        };
+      });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            location: { latitude: lat, longitude: lng },
+            timezone: 'Asia/Kolkata',
+            month,
+            year,
+            days,
+          },
+        }),
+      });
+      return;
+    }
+
+    const reqDate = url.searchParams.get('date') ?? '2026-12-10';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          date: reqDate,
+          timezone: 'Asia/Kolkata',
+          location: { latitude: lat, longitude: lng },
+          calculation_method: method,
+          madhab,
+          prayer_datetimes: {
+            fajr: `${reqDate}T04:35:00+05:30`,
+            sunrise: `${reqDate}T05:57:00+05:30`,
+            dhuhr: `${reqDate}T11:16:00+05:30`,
+            asr: `${reqDate}T14:57:00+05:30`,
+            maghrib: `${reqDate}T16:33:00+05:30`,
+            isha: `${reqDate}T17:54:00+05:30`,
+          },
+        },
       }),
     });
   });
@@ -157,6 +274,8 @@ async function setupControlledNetworkMocks(
             longitude: -0.1278,
             admin1: 'England',
             country: 'United Kingdom',
+            country_code: 'GB',
+            timezone: 'Europe/London',
             feature_code: 'PPLC',
             population: 8900000,
           },
@@ -170,11 +289,28 @@ async function setupControlledNetworkMocks(
               longitude: 92.79787,
               admin1: 'Assam',
               country: 'India',
+              country_code: 'IN',
+              timezone: 'Asia/Kolkata',
               feature_code: 'PPL',
               population: 178865,
             },
           ]
-        : [];
+        : name.startsWith('kuala')
+          ? [
+              {
+                id: 1735161,
+                name: 'Kuala Lumpur',
+                latitude: 3.1412,
+                longitude: 101.68653,
+                admin1: 'Kuala Lumpur',
+                country: 'Malaysia',
+                country_code: 'MY',
+                timezone: 'Asia/Kuala_Lumpur',
+                feature_code: 'PPLC',
+                population: 1453975,
+              },
+            ]
+          : [];
 
     await route.fulfill({
       status: 200,
@@ -561,17 +697,21 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
       await page.setViewportSize({ width: 1280, height: 720 });
     }
 
-    // Switch to an uncached method (Method 2 ISNA) while offline -> honest unavailable state
+    // Switch to an uncached method (Method 2 ISNA) while offline -> Tier 4 offline calculation renders immediately (no error screen!)
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Settings' }).click();
     await page.getByLabel('Calculation Method', { exact: true }).selectOption('2');
     await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Today' }).click();
-    await expect(page.getByRole('heading', { name: /Offline — no saved timings/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page.getByText('Offline calculation')).toBeVisible();
+    await expect(page.getByTestId('countdown-digits')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Offline — no saved timings/i })).toHaveCount(0);
 
-    // Reconnect -> automatic online recovery restores Today timings cleanly without offline banner
+    // Reconnect -> automatic online recovery upgrades Today timings cleanly to live without Offline calculation badge
     simulatedOffline = false;
     await context.setOffline(false);
     await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
     await expect(page.getByText(/Offline — saved timings/i)).toBeHidden();
+    await expect(page.getByText('Offline calculation')).toBeHidden();
     await expect(page.getByTestId('countdown-digits')).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -665,6 +805,105 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(zoomedOverflow, 'Horizontal overflow at 200% zoom').toBe(false);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('auto-selects Karachi (method=1) for Silchar and JAKIM (method=17) for Kuala Lumpur', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    const aladhanCalls: Array<{ url: string; method: string | null }> = [];
+    await page.clock.install({ time: new Date('2026-12-17T10:00:00+05:30') });
+    await setupControlledNetworkMocks(page, { trackAladhanMethods: aladhanCalls });
+
+    await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
+
+    // Search & pick Silchar
+    await page.getByLabel(/Search for a city or town/i).fill('Silc');
+    await page.getByRole('button', { name: /Silchar, Assam, India/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page.getByText(/University of Islamic Sciences, Karachi · Hanafi/i)).toBeVisible();
+    await expect(page.getByTestId('prayer-row-fajr')).toContainText('4:35 AM');
+
+    const silcharCalls = aladhanCalls.filter((c) => c.url.includes('24.82733'));
+    expect(silcharCalls.length).toBeGreaterThan(0);
+    expect(silcharCalls.every((c) => c.method === '1')).toBe(true);
+
+    // Switch to Kuala Lumpur -> must still resolve to JAKIM (method=17)
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const dialog = page.getByRole('dialog', { name: /Choose Location/i });
+    await dialog.getByLabel(/Search for a city or town/i).fill('Kuala');
+    await dialog.getByRole('button', { name: /Kuala Lumpur, Malaysia/i }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(/Jabatan Kemajuan Islam Malaysia \(JAKIM\)/i)).toBeVisible();
+
+    const klCalls = aladhanCalls.filter((c) => c.url.includes('3.1412'));
+    expect(klCalls.length).toBeGreaterThan(0);
+    expect(klCalls.every((c) => c.method === '17')).toBe(true);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('Tier 2 -> Tier 3 failover serves secondary API on fresh session during full AlAdhan outage', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    const secondaryCalls: string[] = [];
+    await page.clock.install({ time: new Date('2026-12-17T10:00:00+05:30') });
+    await setupControlledNetworkMocks(page, {
+      failAladhan: true,
+      trackSecondaryRequests: secondaryCalls,
+    });
+
+    await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
+    await page.getByLabel(/Search for a city or town/i).fill('Silc');
+    await page.getByRole('button', { name: /Silchar, Assam, India/i }).click();
+
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page.getByTestId('prayer-row-fajr')).toContainText('4:35 AM');
+    await expect(page.getByTestId('prayer-row-asr')).toContainText('2:57 PM');
+    await expect(page.getByText(/University of Islamic Sciences, Karachi · Hanafi/i)).toBeVisible();
+    expect(secondaryCalls.some((u) => u.includes('method=Karachi') && u.includes('madhab=Hanafi'))).toBe(true);
+
+    // Night & Tahajjud and Calendar work cleanly via Tier 3
+    await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
+    await expect(page.getByText(/Final Third \(Most Beneficial\)/i)).toBeVisible();
+
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+    await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('Tier 3 -> Tier 4 failover calculates Today, Night & Tahajjud, and Calendar locally when all APIs fail', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await page.clock.install({ time: new Date('2026-12-17T10:00:00+05:30') });
+    await setupControlledNetworkMocks(page, {
+      failAladhan: true,
+      failSecondary: true,
+    });
+
+    await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
+    await page.getByLabel(/Search for a city or town/i).fill('Silc');
+    await page.getByRole('button', { name: /Silchar, Assam, India/i }).click();
+
+    // Immediate on-device calculation renders Today, countdown, Night & Tahajjud, and subtle status with zero error screen
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+    await expect(page.getByText('Offline calculation')).toBeVisible();
+    await expect(page.getByTestId('prayer-row-fajr')).toContainText('4:35 AM');
+    await expect(page.getByTestId('prayer-row-asr')).toContainText('2:57 PM');
+    await expect(page.getByText(/University of Islamic Sciences, Karachi · Hanafi/i)).toBeVisible();
+    await expect(page.getByTestId('countdown-digits')).toBeVisible();
+
+    await page.getByRole('button', { name: /Night & Tahajjud/i }).click();
+    await expect(page.getByText(/Final Third \(Most Beneficial\)/i)).toBeVisible();
+
+    // Calendar works cleanly offline via Tier 4
+    await page.getByRole('navigation', { name: /Primary navigation/i }).getByRole('button', { name: 'Calendar' }).click();
+    await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
+    await expect(page.getByText('Offline calculation')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
 
     expect(errors).toEqual([]);
   });

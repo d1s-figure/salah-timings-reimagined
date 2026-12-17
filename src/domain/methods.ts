@@ -3,6 +3,7 @@ import type {
   CalculationMethodSetting,
   HighLatitudeSetting,
   PrayerOffsets,
+  ScheduleQueryParams,
   ShafaqOption,
   VerifiedMethodId,
 } from './types';
@@ -12,6 +13,14 @@ export interface CalculationMethodInfo {
   code: string;
   name: string;
   summary: string;
+}
+
+export interface LocationMethodContext {
+  latitude: number;
+  longitude: number;
+  countryCode?: string;
+  country?: string;
+  timezone?: string;
 }
 
 export const CALCULATION_METHODS: readonly CalculationMethodInfo[] = [
@@ -218,10 +227,321 @@ export const DEFAULT_PRAYER_OFFSETS: PrayerOffsets = {
 
 export function getMethodLabel(setting: CalculationMethodSetting): string {
   if (setting === 'auto') {
-    return 'Automatic (provider regional default)';
+    return 'Automatic (Regional Default)';
   }
   const found = CALCULATION_METHODS.find((m) => m.id === setting);
   return found ? found.name : `Method #${setting}`;
+}
+
+export function getCalculationMethodInfo(methodId: VerifiedMethodId): CalculationMethodInfo {
+  return (
+    CALCULATION_METHODS.find((m) => m.id === methodId) ?? {
+      id: 3,
+      code: 'MWL',
+      name: 'Muslim World League',
+      summary: 'Fajr 18°, Isha 17° — widely used internationally.',
+    }
+  );
+}
+
+const SOUTH_ASIA_KARACHI_CODES = new Set(['IN', 'BD', 'PK']);
+
+const SOUTH_ASIA_KARACHI_COUNTRY_NAMES = new Set([
+  'india',
+  'republic of india',
+  'bharat',
+  'bangladesh',
+  'peoples republic of bangladesh',
+  'pakistan',
+  'islamic republic of pakistan',
+]);
+
+const SOUTH_ASIA_KARACHI_TIMEZONES = new Set([
+  'Asia/Kolkata',
+  'Asia/Calcutta',
+  'Asia/Dhaka',
+  'Asia/Dacca',
+  'Asia/Karachi',
+]);
+
+const COUNTRY_CODE_TO_METHOD = new Map<string, VerifiedMethodId>([
+  ['IN', 1],
+  ['BD', 1],
+  ['PK', 1],
+  ['AF', 1],
+  ['US', 2],
+  ['CA', 2],
+  ['SA', 4],
+  ['EG', 5],
+  ['SD', 5],
+  ['LY', 5],
+  ['SY', 5],
+  ['IQ', 5],
+  ['LB', 5],
+  ['PS', 5],
+  ['IR', 7],
+  ['OM', 8],
+  ['BH', 8],
+  ['KW', 9],
+  ['QA', 10],
+  ['SG', 11],
+  ['FR', 12],
+  ['TR', 13],
+  ['RU', 14],
+  ['AE', 16],
+  ['MY', 17],
+  ['TN', 18],
+  ['DZ', 19],
+  ['ID', 20],
+  ['MA', 21],
+  ['PT', 22],
+  ['JO', 23],
+]);
+
+const COUNTRY_NAME_TO_METHOD = new Map<string, VerifiedMethodId>([
+  ['india', 1],
+  ['republic of india', 1],
+  ['bharat', 1],
+  ['bangladesh', 1],
+  ['peoples republic of bangladesh', 1],
+  ['pakistan', 1],
+  ['islamic republic of pakistan', 1],
+  ['afghanistan', 1],
+  ['united states', 2],
+  ['united states of america', 2],
+  ['usa', 2],
+  ['canada', 2],
+  ['saudi arabia', 4],
+  ['kingdom of saudi arabia', 4],
+  ['egypt', 5],
+  ['sudan', 5],
+  ['libya', 5],
+  ['syria', 5],
+  ['iraq', 5],
+  ['lebanon', 5],
+  ['palestine', 5],
+  ['iran', 7],
+  ['islamic republic of iran', 7],
+  ['oman', 8],
+  ['bahrain', 8],
+  ['kuwait', 9],
+  ['qatar', 10],
+  ['singapore', 11],
+  ['france', 12],
+  ['turkey', 13],
+  ['turkiye', 13],
+  ['russia', 14],
+  ['russian federation', 14],
+  ['united arab emirates', 16],
+  ['uae', 16],
+  ['malaysia', 17],
+  ['tunisia', 18],
+  ['algeria', 19],
+  ['indonesia', 20],
+  ['morocco', 21],
+  ['portugal', 22],
+  ['jordan', 23],
+]);
+
+const TIMEZONE_TO_METHOD = new Map<string, VerifiedMethodId>([
+  ['Asia/Kolkata', 1],
+  ['Asia/Calcutta', 1],
+  ['Asia/Dhaka', 1],
+  ['Asia/Dacca', 1],
+  ['Asia/Karachi', 1],
+  ['Asia/Kabul', 1],
+  ['Asia/Riyadh', 4],
+  ['Africa/Cairo', 5],
+  ['Africa/Khartoum', 5],
+  ['Africa/Tripoli', 5],
+  ['Asia/Damascus', 5],
+  ['Asia/Baghdad', 5],
+  ['Asia/Beirut', 5],
+  ['Asia/Gaza', 5],
+  ['Asia/Hebron', 5],
+  ['Asia/Tehran', 7],
+  ['Asia/Muscat', 8],
+  ['Asia/Bahrain', 8],
+  ['Asia/Kuwait', 9],
+  ['Asia/Qatar', 10],
+  ['Asia/Singapore', 11],
+  ['Europe/Paris', 12],
+  ['Europe/Istanbul', 13],
+  ['Asia/Istanbul', 13],
+  ['Europe/Moscow', 14],
+  ['Asia/Yekaterinburg', 14],
+  ['Asia/Novosibirsk', 14],
+  ['Asia/Vladivostok', 14],
+  ['Asia/Dubai', 16],
+  ['Asia/Kuala_Lumpur', 17],
+  ['Asia/Kuching', 17],
+  ['Africa/Tunis', 18],
+  ['Africa/Algiers', 19],
+  ['Asia/Jakarta', 20],
+  ['Asia/Pontianak', 20],
+  ['Asia/Makassar', 20],
+  ['Asia/Jayapura', 20],
+  ['Africa/Casablanca', 21],
+  ['Africa/El_Aaiun', 21],
+  ['Europe/Lisbon', 22],
+  ['Atlantic/Azores', 22],
+  ['Atlantic/Madeira', 22],
+  ['Asia/Amman', 23],
+]);
+
+const NORTH_AMERICA_TIMEZONES = new Set([
+  'America/New_York',
+  'America/Detroit',
+  'America/Chicago',
+  'America/Indiana/Indianapolis',
+  'America/Denver',
+  'America/Phoenix',
+  'America/Los_Angeles',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+  'America/Toronto',
+  'America/Vancouver',
+  'America/Montreal',
+  'America/Winnipeg',
+  'America/Edmonton',
+  'America/Halifax',
+  'America/St_Johns',
+]);
+
+function normalizeCountryName(country: string | undefined): string | undefined {
+  if (!country) return undefined;
+  const normalized = country
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/['’.,()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return normalized || undefined;
+}
+
+function normalizeCountryCode(code: string | undefined): string | undefined {
+  if (!code) return undefined;
+  const normalized = code.trim().toUpperCase();
+  return normalized || undefined;
+}
+
+/**
+ * Deterministic geographic bounds covering all of India (mainland, J&K, Ladakh,
+ * Seven Sisters / Northeast India, Andaman & Nicobar Islands), Bangladesh, and Pakistan,
+ * without encroaching on Malaysia, Indonesia, or Singapore.
+ */
+export function isInSouthAsiaKarachiBounds(latitude: number, longitude: number): boolean {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return false;
+  }
+  const inPakistanOrMainlandIndia =
+    latitude >= 8.0 && latitude <= 37.5 && longitude >= 60.8 && longitude <= 88.0;
+  const inBangladeshOrCoastalBengal =
+    latitude >= 20.5 && latitude <= 26.8 && longitude >= 88.0 && longitude <= 92.75;
+  const inNortheastIndia =
+    latitude >= 21.9 && latitude <= 29.6 && longitude >= 88.0 && longitude <= 97.5;
+  const inAndamanAndNicobar =
+    latitude >= 6.6 && latitude <= 13.8 && longitude >= 92.0 && longitude <= 94.5;
+
+  return (
+    inPakistanOrMainlandIndia ||
+    inBangladeshOrCoastalBengal ||
+    inNortheastIndia ||
+    inAndamanAndNicobar
+  );
+}
+
+/**
+ * Resolves the regional default calculation method when the user selects Automatic.
+ * Guarantees India (IN), Bangladesh (BD), and Pakistan (PK) always resolve to
+ * University of Islamic Sciences, Karachi (Method 1) across country metadata,
+ * IANA timezone fallback, and coordinate boundary fallback.
+ */
+export function resolveAutoCalculationMethod(context: LocationMethodContext): VerifiedMethodId {
+  const code = normalizeCountryCode(context.countryCode);
+  const countryName = normalizeCountryName(context.country);
+
+  // 1. Primary check: hard regional guarantee for IN, BD, PK
+  if (
+    (code && SOUTH_ASIA_KARACHI_CODES.has(code)) ||
+    (countryName && SOUTH_ASIA_KARACHI_COUNTRY_NAMES.has(countryName))
+  ) {
+    return 1;
+  }
+
+  // Known country metadata mapped to national authority (or MWL default if country is outside national authorities)
+  const codeMatch = code ? COUNTRY_CODE_TO_METHOD.get(code) : undefined;
+  if (codeMatch !== undefined) {
+    return codeMatch;
+  }
+  const nameMatch = countryName ? COUNTRY_NAME_TO_METHOD.get(countryName) : undefined;
+  if (nameMatch !== undefined) {
+    return nameMatch;
+  }
+  if ((code && /^[A-Z]{2}$/.test(code)) || countryName) {
+    return 3;
+  }
+
+  // 2. Secondary fallback: IANA timezone
+  const tz = context.timezone?.trim();
+  if (tz && tz !== 'UTC') {
+    if (SOUTH_ASIA_KARACHI_TIMEZONES.has(tz)) {
+      return 1;
+    }
+    const tzMatch = TIMEZONE_TO_METHOD.get(tz);
+    if (tzMatch !== undefined) {
+      return tzMatch;
+    }
+    if (NORTH_AMERICA_TIMEZONES.has(tz)) {
+      return 2;
+    }
+    return 3;
+  }
+
+  // 3. Tertiary fallback: coordinate bounds when only raw lat/lon exist
+  const { latitude, longitude } = context;
+  if (isInSouthAsiaKarachiBounds(latitude, longitude)) {
+    return 1;
+  }
+  if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+    // Singapore
+    if (latitude >= 1.15 && latitude <= 1.49 && longitude >= 103.55 && longitude <= 104.15) {
+      return 11;
+    }
+    // Malaysia (Peninsular + East Malaysia)
+    if (latitude >= 0.8 && latitude <= 7.5 && longitude >= 99.5 && longitude <= 119.5) {
+      return 17;
+    }
+    // Indonesia
+    if (latitude >= -11.2 && latitude <= 6.1 && longitude >= 94.9 && longitude <= 141.1) {
+      return 20;
+    }
+    // United States & Canada
+    if (latitude >= 24.5 && latitude <= 72.0 && longitude >= -170.0 && longitude <= -52.0) {
+      return 2;
+    }
+  }
+
+  return 3;
+}
+
+export function resolveEffectiveCalculationMethod(
+  params: Pick<
+    ScheduleQueryParams,
+    'calculationMethod' | 'latitude' | 'longitude' | 'countryCode' | 'country' | 'timezone'
+  >,
+): VerifiedMethodId {
+  if (params.calculationMethod !== 'auto') {
+    return params.calculationMethod;
+  }
+  return resolveAutoCalculationMethod({
+    latitude: params.latitude,
+    longitude: params.longitude,
+    countryCode: params.countryCode,
+    country: params.country,
+    timezone: params.timezone,
+  });
 }
 
 export function formatDisplayMethodName(methodName: string): string {
