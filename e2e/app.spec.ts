@@ -310,7 +310,69 @@ async function setupControlledNetworkMocks(
                 population: 1453975,
               },
             ]
-          : [];
+          : name.startsWith('singapo')
+            ? [
+                {
+                  id: 9001,
+                  name: 'Singapo',
+                  latitude: 3.55,
+                  longitude: 19.2,
+                  admin1: 'Sud-Ubangi',
+                  country: 'Democratic Republic of Congo',
+                  country_code: 'CD',
+                  timezone: 'Africa/Kinshasa',
+                  feature_code: 'PPL',
+                  population: 1200,
+                },
+                {
+                  id: 9002,
+                  name: 'Singapore',
+                  latitude: 1.3521,
+                  longitude: 103.8198,
+                  country: 'Singapore',
+                  country_code: 'SG',
+                  timezone: 'Asia/Singapore',
+                  feature_code: 'PPLC',
+                  population: 5638700,
+                },
+                {
+                  id: 9003,
+                  name: 'Singapoor Township',
+                  latitude: 17.44,
+                  longitude: 78.65,
+                  admin1: 'Telangana',
+                  country: 'India',
+                  country_code: 'IN',
+                  timezone: 'Asia/Kolkata',
+                  feature_code: 'PPL',
+                  population: 45000,
+                },
+                {
+                  id: 9004,
+                  name: 'Singapore',
+                  latitude: -23.9,
+                  longitude: 29.45,
+                  admin1: 'Limpopo',
+                  country: 'South Africa',
+                  country_code: 'ZA',
+                  timezone: 'Africa/Johannesburg',
+                  feature_code: 'PPL',
+                  population: 8000,
+                },
+                {
+                  id: 9005,
+                  name: 'Singapore United',
+                  latitude: 42.1,
+                  longitude: -71.2,
+                  admin1: 'Massachusetts',
+                  country: 'United States',
+                  country_code: 'US',
+                  timezone: 'America/New_York',
+                  feature_code: 'PPL',
+                  population: 3000,
+                },
+              ]
+            : [];
 
     await route.fulfill({
       status: 200,
@@ -904,6 +966,134 @@ test.describe('Salah Clock E2E & Accessibility Suite', () => {
     await expect(page.getByRole('heading', { name: /Monthly Calendar/i })).toBeVisible();
     await expect(page.getByText('Offline calculation')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('Choose Location search dropdown and Saved locations wrap long place names cleanly on mobile without overlap or clipping', async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    await page.clock.install({ time: new Date('2026-12-17T10:00:00+05:30') });
+    await setupControlledNetworkMocks(page);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('./');
+    await expect(page.locator('#salah-pwa-splash-overlay')).toHaveCount(0);
+    await page.getByRole('button', { name: /Use default:/i }).click();
+    await expect(page.getByRole('heading', { name: /Today's Prayer Times/i })).toBeVisible();
+
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const dialog = page.getByRole('dialog', { name: /Choose Location/i });
+    await expect(dialog).toBeVisible();
+
+    const searchInput = dialog.getByLabel(/Search for a city or town/i);
+    await searchInput.fill('singapo');
+    await expect(
+      dialog.getByText(/Singapo, Sud-Ubangi, Democratic Republic of Congo/i),
+    ).toBeVisible();
+
+    const dropdownCheck = await page.evaluate(() => {
+      const dropdown = document.querySelector('.location-dropdown');
+      const items = Array.from(document.querySelectorAll('.location-dropdown-item'));
+      if (!dropdown || items.length < 5) {
+        return { ok: false, reason: 'missing dropdown or items', count: items.length };
+      }
+      const scrollable = dropdown.scrollHeight > dropdown.clientHeight;
+      const issues: string[] = [];
+      let prevBottom = -Infinity;
+
+      for (const [idx, item] of items.entries()) {
+        const itemRect = item.getBoundingClientRect();
+        const label = item.querySelector('.location-dropdown-label');
+        const badge = item.querySelector('.location-dropdown-select-badge');
+        if (!label || !badge) {
+          issues.push(`item ${idx}: missing label or badge`);
+          continue;
+        }
+        const labelRect = label.getBoundingClientRect();
+        const badgeRect = badge.getBoundingClientRect();
+
+        if (labelRect.top < itemRect.top + 6 || labelRect.bottom > itemRect.bottom - 6) {
+          issues.push(
+            `item ${idx}: vertical spacing too tight/overflowing (label ${labelRect.top}..${labelRect.bottom} vs item ${itemRect.top}..${itemRect.bottom})`,
+          );
+        }
+        if (labelRect.right > badgeRect.left + 1) {
+          issues.push(`item ${idx}: label overlaps Select badge`);
+        }
+        if (badgeRect.right > itemRect.right - 6) {
+          issues.push(`item ${idx}: badge overflows right border`);
+        }
+        if (itemRect.top < prevBottom - 0.5) {
+          issues.push(`item ${idx}: overlaps previous item (${itemRect.top} < ${prevBottom})`);
+        }
+        prevBottom = itemRect.bottom;
+      }
+
+      return {
+        ok: scrollable && issues.length === 0,
+        scrollable,
+        issues,
+        firstItemHeight: Math.round(items[0]!.getBoundingClientRect().height),
+      };
+    });
+
+    expect(dropdownCheck.scrollable).toBe(true);
+    expect(dropdownCheck.issues).toEqual([]);
+    expect(dropdownCheck.firstItemHeight).toBeGreaterThan(60);
+
+    // Select the long DRC location and verify Saved locations layout at 390px and 320px
+    await dialog
+      .getByRole('button', { name: /Singapo, Sud-Ubangi, Democratic Republic of Congo/i })
+      .click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole('button', { name: /Change location, current:/i }).click();
+    const savedDialog = page.getByRole('dialog', { name: /Choose Location/i });
+    await expect(
+      savedDialog.getByText(/Singapo, Sud-Ubangi, Democratic Republic of Congo/i),
+    ).toBeVisible();
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const savedCheck = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll('.saved-location-row'));
+        const issues: string[] = [];
+        let prevBottom = -Infinity;
+
+        for (const [idx, row] of rows.entries()) {
+          const rowRect = row.getBoundingClientRect();
+          const pin = row.querySelector('.saved-location-pin');
+          const name = row.querySelector('.saved-location-name');
+          const actions = row.querySelector('.saved-location-actions');
+          if (!pin || !name || !actions) {
+            issues.push(`row ${idx}: missing elements`);
+            continue;
+          }
+          const pinRect = pin.getBoundingClientRect();
+          const nameRect = name.getBoundingClientRect();
+          const actionsRect = actions.getBoundingClientRect();
+
+          if (pinRect.right > nameRect.left + 1) {
+            issues.push(`row ${idx}: pin overlaps name`);
+          }
+          if (nameRect.top < rowRect.top + 6 || nameRect.bottom > rowRect.bottom - 6) {
+            issues.push(`row ${idx}: name clips or crowds row borders`);
+          }
+          if (nameRect.right > actionsRect.left + 1) {
+            issues.push(`row ${idx}: name overlaps action buttons`);
+          }
+          if (rowRect.top < prevBottom - 0.5) {
+            issues.push(`row ${idx}: overlaps previous saved row`);
+          }
+          prevBottom = rowRect.bottom;
+        }
+
+        const overflow = document.documentElement.scrollWidth > window.innerWidth;
+        return { issues, overflow };
+      });
+      expect(savedCheck.overflow, `Horizontal overflow at ${width}px`).toBe(false);
+      expect(savedCheck.issues, `Saved locations layout issues at ${width}px`).toEqual([]);
+    }
 
     expect(errors).toEqual([]);
   });

@@ -308,8 +308,10 @@ export function LocationManager({
                     className="location-dropdown-item"
                     onClick={() => handleSelectPlace(place)}
                   >
-                    <span className="prayer-row-name">{place.displayName}</span>
-                    <span className="badge badge-neutral">Select</span>
+                    <span className="location-dropdown-label">{place.displayName}</span>
+                    <span className="badge badge-neutral location-dropdown-select-badge">
+                      Select
+                    </span>
                   </button>
                 ))
               )}
@@ -329,43 +331,24 @@ export function LocationManager({
           <p className="field-label" style={{ margin: 0 }}>
             Saved locations
           </p>
-          <ul
-            style={{
-              listStyle: 'none',
-              margin: 0,
-              padding: 0,
-              display: 'grid',
-              gap: 'var(--space-2)',
-            }}
-          >
+          <ul className="saved-locations-list">
             {settings.savedLocations.map((loc) => {
               const isCurrent = loc.id === settings.location.id;
               return (
                 <li
                   key={loc.id}
-                  className={`prayer-row ${isCurrent ? 'prayer-row-active' : ''}`}
+                  className={`prayer-row saved-location-row ${isCurrent ? 'prayer-row-active' : ''}`}
                 >
                   <button
                     type="button"
+                    className="saved-location-select-btn"
                     onClick={() => onLocationSelected(loc)}
-                    style={{
-                      background: 'transparent',
-                      border: 0,
-                      textAlign: 'left',
-                      flex: 1,
-                      minWidth: 0,
-                      minHeight: 'var(--touch-target)',
-                      padding: 0,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'center',
-                    }}
                   >
-                    <span className="prayer-row-name">
-                      <MapPin size={15} aria-hidden="true" />
-                      <span>{loc.displayName}</span>
+                    <span className="saved-location-title">
+                      <MapPin size={15} aria-hidden="true" className="saved-location-pin" />
+                      <span className="saved-location-name">{loc.displayName}</span>
                     </span>
-                    <span className="prayer-row-note">
+                    <span className="prayer-row-note saved-location-meta">
                       {loc.source === 'default'
                         ? 'Default'
                         : loc.source === 'gps'
@@ -375,7 +358,7 @@ export function LocationManager({
                     </span>
                   </button>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
+                  <div className="saved-location-actions">
                     <button
                       type="button"
                       className="icon-btn"
